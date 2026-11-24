@@ -16,6 +16,7 @@ export interface EscPosReceiptData {
   dateStr: string;
   items: EscPosReceiptItem[];
   subtotalCents: number;
+  discountCents?: number;
   taxCents: number;
   totalCents: number;
   paidCents: number;
@@ -70,6 +71,9 @@ export function formatMonospaceReceipt(data: EscPosReceiptData, width = 32): str
 
   out.push(line('-'));
   out.push(padRight('Subtotal:', width - 14) + padLeft(moneyStr(data.subtotalCents), 14));
+  if (data.discountCents && data.discountCents > 0) {
+    out.push(padRight('Discount:', width - 14) + padLeft(`-${moneyStr(data.discountCents)}`, 14));
+  }
   if (data.taxCents > 0) {
     out.push(padRight('Tax / VAT:', width - 14) + padLeft(moneyStr(data.taxCents), 14));
   }

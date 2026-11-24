@@ -1,11 +1,10 @@
-﻿import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Alert,
   FlatList,
   KeyboardAvoidingView,
   Modal,
   Platform,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
@@ -13,6 +12,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useDb } from '../_layout';
@@ -25,6 +25,7 @@ import { useLanguage } from '../../src/i18n/LanguageContext';
 import { Header } from '../../src/ui/components/Header';
 import { EmptyState } from '../../src/ui/components/EmptyState';
 import { Button } from '../../src/ui/components/Button';
+import { BarcodeScannerModal } from '../../src/ui/components/BarcodeScannerModal';
 
 type InventoryTab = 'products' | 'movements' | 'lowStock' | 'suppliers';
 type Draft = {
@@ -81,6 +82,8 @@ export default function ProductsScreen() {
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [barcodeScannerOpen, setBarcodeScannerOpen] = useState(false);
+  const [searchScannerOpen, setSearchScannerOpen] = useState(false);
 
   // Category modal
   const [categoryOpen, setCategoryOpen] = useState(false);
@@ -366,7 +369,7 @@ export default function ProductsScreen() {
   ];
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={['top']} style={[styles.safeArea, { backgroundColor: colors.background }]}>
       <Header
         title="Product Catalog"
         subtitle="Inventory & Stock"
@@ -387,19 +390,35 @@ export default function ProductsScreen() {
         }
       />
 
-      <View style={styles.segmentsWrapper}>
+      <View style={[styles.segmentsWrapper, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.segments}>
-          {tabs.map((tab) => (
-            <TouchableOpacity
-              key={tab.id}
-              style={[styles.segment, activeTab === tab.id && styles.segmentActive]}
-              onPress={() => setActiveTab(tab.id)}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: activeTab === tab.id }}
-            >
-              <Text style={[styles.segmentText, activeTab === tab.id && styles.segmentTextActive]}>{tab.label}</Text>
-            </TouchableOpacity>
-          ))}
+          {tabs.map((tab) => {
+            const isActive = activeTab === tab.id;
+            return (
+              <TouchableOpacity
+                key={tab.id}
+                style={[
+                  styles.segment,
+                  {
+                    backgroundColor: isActive ? colors.accent : colors.backgroundSecondary,
+                    borderColor: isActive ? colors.accent : colors.border,
+                  },
+                ]}
+                onPress={() => setActiveTab(tab.id)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: isActive }}
+              >
+                <Text
+                  style={[
+                    styles.segmentText,
+                    { color: isActive ? colors.white : colors.textSecondary },
+                  ]}
+                >
+                  {tab.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </ScrollView>
       </View>
 
@@ -408,46 +427,86 @@ export default function ProductsScreen() {
         <View style={styles.categoryFilterRow}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryChips}>
             <TouchableOpacity
-              style={styles.addCatChip}
+              style={[styles.addCatChip, { backgroundColor: colors.surface, borderColor: colors.border }]}
               onPress={() => setCategoryOpen(true)}
               accessibilityLabel="Add category"
             >
               <Ionicons name="add" size={14} color={colors.accent} />
-              <Text style={styles.addCatChipText}>Category</Text>
+              <Text style={[styles.addCatChipText, { color: colors.accent }]}>Category</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.catFilterChip, selectedCategory === null && styles.catFilterChipActive]}
+              style={[
+                styles.catFilterChip,
+                {
+                  backgroundColor: selectedCategory === null ? colors.accent : colors.surface,
+                  borderColor: selectedCategory === null ? colors.accent : colors.border,
+                },
+              ]}
               onPress={() => setSelectedCategory(null)}
             >
-              <Text style={[styles.catFilterChipText, selectedCategory === null && styles.catFilterChipTextActive]}>
+              <Text
+                style={[
+                  styles.catFilterChipText,
+                  { color: selectedCategory === null ? colors.white : colors.textSecondary },
+                ]}
+              >
                 All Categories ({products.length})
               </Text>
             </TouchableOpacity>
-            {categories.map((cat) => (
-              <TouchableOpacity
-                key={cat.id}
-                style={[styles.catFilterChip, selectedCategory === cat.id && styles.catFilterChipActive]}
-                onPress={() => setSelectedCategory(selectedCategory === cat.id ? null : cat.id)}
-              >
-                <Text style={[styles.catFilterChipText, selectedCategory === cat.id && styles.catFilterChipTextActive]}>
-                  {cat.name} ({products.filter((p) => p.category_id === cat.id).length})
-                </Text>
-              </TouchableOpacity>
-            ))}
+            {categories.map((cat) => {
+              const isSelected = selectedCategory === cat.id;
+              return (
+                <TouchableOpacity
+                  key={cat.id}
+                  style={[
+                    styles.catFilterChip,
+                    {
+                      backgroundColor: isSelected ? colors.accent : colors.surface,
+                      borderColor: isSelected ? colors.accent : colors.border,
+                    },
+                  ]}
+                  onPress={() => setSelectedCategory(isSelected ? null : cat.id)}
+                >
+                  <Text
+                    style={[
+                      styles.catFilterChipText,
+                      { color: isSelected ? colors.white : colors.textSecondary },
+                    ]}
+                  >
+                    {cat.name} ({products.filter((p) => p.category_id === cat.id).length})
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
           </ScrollView>
         </View>
       )}
 
       {activeTab !== 'suppliers' && (
-        <View style={styles.searchContainer}>
-          <TextInput
-            value={search}
-            onChangeText={setSearch}
-            placeholder="Search name, SKU or barcode"
-            placeholderTextColor={colors.textMuted}
-            style={styles.searchInput}
-            accessibilityLabel="Search products"
-          />
+        <View style={styles.searchRow}>
+          <View style={[styles.searchContainer, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <Ionicons name="search" size={18} color={colors.textMuted} style={styles.searchIcon} />
+            <TextInput
+              value={search}
+              onChangeText={setSearch}
+              placeholder="Search name, SKU or barcode"
+              placeholderTextColor={colors.textMuted}
+              style={[styles.searchInput, { color: colors.text }]}
+              accessibilityLabel="Search products"
+            />
+            {search ? (
+              <TouchableOpacity onPress={() => setSearch('')}>
+                <Ionicons name="close-circle" size={18} color={colors.textMuted} />
+              </TouchableOpacity>
+            ) : null}
+          </View>
+          <TouchableOpacity
+            style={[styles.searchScannerBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            onPress={() => setSearchScannerOpen(true)}
+            accessibilityLabel="Scan barcode to search product"
+          >
+            <Ionicons name="barcode-outline" size={20} color={colors.primary} />
+          </TouchableOpacity>
         </View>
       )}
 
@@ -476,23 +535,23 @@ export default function ProductsScreen() {
             const initial = displayName.charAt(0).toUpperCase();
 
             return (
-              <View style={styles.productCard}>
+              <View style={[styles.productCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                 <View style={styles.productTop}>
-                  <View style={styles.productAvatarCircle}>
-                    <Text style={styles.productAvatarText}>{initial}</Text>
+                  <View style={[styles.productAvatarCircle, { backgroundColor: colors.primaryTint }]}>
+                    <Text style={[styles.productAvatarText, { color: colors.accent }]}>{initial}</Text>
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.productName}>{displayName}</Text>
+                    <Text style={[styles.productName, { color: colors.text }]}>{displayName}</Text>
                     {Boolean(altName && altName !== displayName) && (
                       <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: 1 }}>{altName}</Text>
                     )}
-                    {cat && <Text style={styles.categoryBadge}>{cat.name}</Text>}
-                    <Text style={styles.productMeta}>
+                    {cat && <Text style={[styles.categoryBadge, { backgroundColor: colors.backgroundSecondary, color: colors.textSecondary }]}>{cat.name}</Text>}
+                    <Text style={[styles.productMeta, { color: colors.textSecondary }]}>
                       {item.sku ? `SKU: ${item.sku} · ` : ''}
                       Cost: {moneyText(item.cost_cents)}
                     </Text>
                   </View>
-                  <Text style={styles.productPrice}>{moneyText(item.price_cents)}</Text>
+                  <Text style={[styles.productPrice, { color: colors.accent }]}>{moneyText(item.price_cents)}</Text>
                 </View>
 
                 <View style={styles.productBottomRow}>
@@ -511,23 +570,23 @@ export default function ProductsScreen() {
                   <View style={styles.cardActionsRow}>
                     {item.track_stock && (
                       <TouchableOpacity
-                        style={styles.cardActionBtn}
+                        style={[styles.cardActionBtn, { backgroundColor: colors.backgroundSecondary, borderColor: colors.border }]}
                         onPress={() => openAdjustment(item.id)}
                         accessibilityRole="button"
                         accessibilityLabel={`Adjust stock for ${item.name}`}
                       >
-                        <Ionicons name="swap-vertical" size={14} color={colors.primary} />
-                        <Text style={styles.cardActionBtnText}>Adjust</Text>
+                        <Ionicons name="swap-vertical" size={14} color={colors.accent} />
+                        <Text style={[styles.cardActionBtnText, { color: colors.text }]}>Adjust</Text>
                       </TouchableOpacity>
                     )}
                     <TouchableOpacity
-                      style={styles.cardActionBtn}
+                      style={[styles.cardActionBtn, { backgroundColor: colors.backgroundSecondary, borderColor: colors.border }]}
                       onPress={() => editProduct(item)}
                       accessibilityRole="button"
                       accessibilityLabel={`Edit ${item.name}`}
                     >
-                      <Ionicons name="create-outline" size={14} color={colors.primary} />
-                      <Text style={styles.cardActionBtnText}>Edit</Text>
+                      <Ionicons name="create-outline" size={14} color={colors.accent} />
+                      <Text style={[styles.cardActionBtnText, { color: colors.text }]}>Edit</Text>
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -551,18 +610,18 @@ export default function ProductsScreen() {
               />
             }
             renderItem={({ item }) => (
-              <View style={styles.movementCard}>
+              <View style={[styles.movementCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                 <View style={styles.movementTop}>
-                  <Text style={styles.productName}>{item.product_name}</Text>
+                  <Text style={[styles.productName, { color: colors.text }]}>{item.product_name}</Text>
                   <Text style={[styles.movementQuantity, item.quantity_delta_milli < 0 && styles.movementNegative]}>
                     {item.quantity_delta_milli > 0 ? '+' : ''}
                     {item.quantity_delta_milli / 1000} {item.unit}
                   </Text>
                 </View>
-                <Text style={styles.productMeta}>
+                <Text style={[styles.productMeta, { color: colors.textSecondary }]}>
                   {movementTitle(item.movement_type)} · {new Date(item.created_at).toLocaleString()}
                 </Text>
-                {item.note ? <Text style={styles.movementNote}>{item.note}</Text> : null}
+                {item.note ? <Text style={[styles.movementNote, { color: colors.textMuted }]}>{item.note}</Text> : null}
               </View>
             )}
           />
@@ -573,19 +632,19 @@ export default function ProductsScreen() {
             <Button title="Add supplier" variant="outline" onPress={() => setSupplierOpen(true)} style={styles.purchaseAction} />
             <Button title="Receive delivery" onPress={openPurchase} disabled={!products.length} style={styles.purchaseAction} />
           </View>
-          <Text style={styles.sectionTitle}>Suppliers · {suppliers.length}</Text>
+          <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Suppliers · {suppliers.length}</Text>
           {suppliers.length ? (
             suppliers.map((supplier) => (
-              <View key={supplier.id} style={styles.purchaseCard}>
-                <Text style={styles.productName}>{supplier.name}</Text>
-                {supplier.phone ? <Text style={styles.productMeta}>{supplier.phone}</Text> : null}
-                {supplier.email ? <Text style={styles.productMeta}>{supplier.email}</Text> : null}
+              <View key={supplier.id} style={[styles.purchaseCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                <Text style={[styles.productName, { color: colors.text }]}>{supplier.name}</Text>
+                {supplier.phone ? <Text style={[styles.productMeta, { color: colors.textSecondary }]}>{supplier.phone}</Text> : null}
+                {supplier.email ? <Text style={[styles.productMeta, { color: colors.textSecondary }]}>{supplier.email}</Text> : null}
               </View>
             ))
           ) : (
-            <Text style={styles.sectionHint}>No suppliers yet. Add one or receive an unassigned delivery.</Text>
+            <Text style={[styles.sectionHint, { color: colors.textMuted }]}>No suppliers yet. Add one or receive an unassigned delivery.</Text>
           )}
-          <Text style={styles.sectionTitle}>Recent deliveries</Text>
+          <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Recent deliveries</Text>
           {purchases.length ? (
             purchases.map((purchase) => (
               <PurchaseCard
@@ -601,7 +660,7 @@ export default function ProductsScreen() {
               />
             ))
           ) : (
-            <Text style={styles.sectionHint}>Received deliveries will appear here.</Text>
+            <Text style={[styles.sectionHint, { color: colors.textMuted }]}>Received deliveries will appear here.</Text>
           )}
         </ScrollView>
       )}
@@ -618,9 +677,9 @@ export default function ProductsScreen() {
         }}
       >
         <KeyboardAvoidingView style={styles.modalShade} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>{editingProductId ? 'Edit product' : 'Add product'}</Text>
-            <Text style={styles.modalHint}>
+          <View style={[styles.modalCard, { backgroundColor: colors.surface }]}>
+            <Text style={[styles.modalTitle, { color: colors.text }]}>{editingProductId ? 'Edit product' : 'Add product'}</Text>
+            <Text style={[styles.modalHint, { color: colors.textSecondary }]}>
               {editingProductId ? 'Update the product details. Use Movements to change stock.' : 'Price and cost are entered in LKR. Opening stock is optional.'}
             </Text>
             <ScrollView keyboardShouldPersistTaps="handled">
@@ -640,21 +699,27 @@ export default function ProductsScreen() {
               {/* Category Picker in Product Form */}
               {categories.length > 0 && (
                 <View style={styles.field}>
-                  <Text style={styles.fieldLabel}>Category (optional)</Text>
+                  <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>Category (optional)</Text>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginVertical: 4 }}>
                     <TouchableOpacity
-                      style={[styles.catFormChip, !draft.category_id && styles.catFormChipActive]}
+                      style={[
+                        styles.catFormChip,
+                        { backgroundColor: !draft.category_id ? colors.accent : colors.backgroundSecondary, borderColor: !draft.category_id ? colors.accent : colors.border },
+                      ]}
                       onPress={() => setDraft({ ...draft, category_id: '' })}
                     >
-                      <Text style={[styles.catFormChipText, !draft.category_id && styles.catFormChipTextActive]}>None</Text>
+                      <Text style={[styles.catFormChipText, { color: !draft.category_id ? colors.white : colors.textSecondary }]}>None</Text>
                     </TouchableOpacity>
                     {categories.map((c) => (
                       <TouchableOpacity
                         key={c.id}
-                        style={[styles.catFormChip, draft.category_id === c.id && styles.catFormChipActive]}
+                        style={[
+                          styles.catFormChip,
+                          { backgroundColor: draft.category_id === c.id ? colors.accent : colors.backgroundSecondary, borderColor: draft.category_id === c.id ? colors.accent : colors.border },
+                        ]}
                         onPress={() => setDraft({ ...draft, category_id: c.id })}
                       >
-                        <Text style={[styles.catFormChipText, draft.category_id === c.id && styles.catFormChipTextActive]}>
+                        <Text style={[styles.catFormChipText, { color: draft.category_id === c.id ? colors.white : colors.textSecondary }]}>
                           {c.name}
                         </Text>
                       </TouchableOpacity>
@@ -664,7 +729,32 @@ export default function ProductsScreen() {
               )}
 
               <Field label="SKU (optional)" value={draft.sku} onChangeText={(sku) => setDraft({ ...draft, sku })} placeholder="e.g. TEA-100" />
-              <Field label="Barcode (optional)" value={draft.barcode} onChangeText={(barcode) => setDraft({ ...draft, barcode })} placeholder="Scan or type barcode" keyboardType="number-pad" />
+              <View style={styles.field}>
+                <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>Barcode (optional)</Text>
+                <View style={styles.barcodeInputRow}>
+                  <TextInput
+                    value={draft.barcode}
+                    onChangeText={(barcode) => setDraft({ ...draft, barcode })}
+                    placeholder="Scan or type barcode"
+                    placeholderTextColor={colors.textMuted}
+                    keyboardType="number-pad"
+                    style={[
+                      styles.input,
+                      styles.barcodeTextInput,
+                      { backgroundColor: colors.background, borderColor: colors.border, color: colors.text },
+                    ]}
+                    autoCapitalize="none"
+                  />
+                  <TouchableOpacity
+                    style={[styles.barcodeScanBtn, { backgroundColor: colors.accent }]}
+                    onPress={() => setBarcodeScannerOpen(true)}
+                    accessibilityLabel="Scan barcode with camera"
+                  >
+                    <Ionicons name="camera-outline" size={18} color={colors.white} />
+                    <Text style={styles.barcodeScanBtnText}>Scan</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
               <Field label="Selling price (LKR)" value={draft.price} onChangeText={(price) => setDraft({ ...draft, price })} placeholder="0.00" keyboardType="decimal-pad" />
               <Field label="Unit cost (LKR)" value={draft.cost} onChangeText={(cost) => setDraft({ ...draft, cost })} placeholder="0.00" keyboardType="decimal-pad" />
               {!editingProductId ? (
@@ -875,6 +965,27 @@ export default function ProductsScreen() {
           </View>
         </View>
       </Modal>
+      {/* Product Barcode Scanner Modal (Camera Scan for Add/Edit Form) */}
+      <BarcodeScannerModal
+        visible={barcodeScannerOpen}
+        mode="capture"
+        title="Scan Product Barcode"
+        onClose={() => setBarcodeScannerOpen(false)}
+        onScan={(scannedCode) => {
+          setDraft((prev) => ({ ...prev, barcode: scannedCode }));
+        }}
+      />
+
+      {/* Inventory Search Barcode Scanner Modal */}
+      <BarcodeScannerModal
+        visible={searchScannerOpen}
+        mode="capture"
+        title="Find Product by Barcode"
+        onClose={() => setSearchScannerOpen(false)}
+        onScan={(scannedCode) => {
+          setSearch(scannedCode);
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -886,15 +997,17 @@ function Field(props: {
   placeholder: string;
   keyboardType?: 'default' | 'decimal-pad' | 'number-pad';
 }) {
+  const { colors } = useTheme();
   return (
     <View style={styles.field}>
-      <Text style={styles.fieldLabel}>{props.label}</Text>
+      <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>{props.label}</Text>
       <TextInput
         value={props.value}
         onChangeText={props.onChangeText}
         placeholder={props.placeholder}
+        placeholderTextColor={colors.textMuted}
         keyboardType={props.keyboardType ?? 'default'}
-        style={styles.input}
+        style={[styles.input, { backgroundColor: colors.background, borderColor: colors.border, color: colors.text }]}
         autoCapitalize={props.keyboardType ? 'none' : 'sentences'}
       />
     </View>
@@ -902,18 +1015,19 @@ function Field(props: {
 }
 
 function PurchaseCard(props: { purchase: PurchaseRow; onPress: () => void }) {
+  const { colors } = useTheme();
   return (
     <TouchableOpacity
-      style={styles.purchaseCard}
+      style={[styles.purchaseCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
       onPress={props.onPress}
       accessibilityRole="button"
       accessibilityLabel="View received purchase details"
     >
       <View style={styles.productTop}>
-        <Text style={styles.productName}>{props.purchase.reference_no || 'Received delivery'}</Text>
-        <Text style={styles.productPrice}>{moneyText(props.purchase.total_cents)}</Text>
+        <Text style={[styles.productName, { color: colors.text }]}>{props.purchase.reference_no || 'Received delivery'}</Text>
+        <Text style={[styles.productPrice, { color: colors.accent }]}>{moneyText(props.purchase.total_cents)}</Text>
       </View>
-      <Text style={styles.productMeta}>
+      <Text style={[styles.productMeta, { color: colors.textSecondary }]}>
         {props.purchase.supplier_name || 'No supplier'} ·{' '}
         {props.purchase.received_at ? new Date(props.purchase.received_at).toLocaleDateString() : 'Date unavailable'}
       </Text>
@@ -1000,8 +1114,62 @@ const styles = StyleSheet.create({
   catFormChipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
   catFormChipText: { fontSize: 13, fontWeight: '600', color: colors.textSecondary },
   catFormChipTextActive: { color: colors.white },
-  searchContainer: { marginHorizontal: spacing.lg, marginBottom: spacing.sm, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 8, minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.md },
-  searchInput: { fontSize: 14, color: colors.text },
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: spacing.lg,
+    marginBottom: spacing.sm,
+    gap: spacing.sm,
+  },
+  searchContainer: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 8,
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+  },
+  searchIcon: {
+    marginRight: 6,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 14,
+    color: colors.text,
+  },
+  searchScannerBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  barcodeInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  barcodeTextInput: {
+    flex: 1,
+  },
+  barcodeScanBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: spacing.touchTarget,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    justifyContent: 'center',
+  },
+  barcodeScanBtnText: {
+    color: colors.white,
+    fontWeight: '700',
+    fontSize: 13,
+  },
   list: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.sm },
   emptyList: { flexGrow: 1 },
   productCard: {

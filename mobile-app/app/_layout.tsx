@@ -1,6 +1,7 @@
 ﻿import React, { useEffect, useState, createContext, useContext } from 'react';
 import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
 import { Slot } from 'expo-router';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { DatabaseService } from '../src/db/services/DatabaseService';
 import { ThemeProvider } from '../src/ui/ThemeContext';
 import { LanguageProvider } from '../src/i18n/LanguageContext';
@@ -55,13 +56,15 @@ export default function RootLayout() {
   }
 
   return (
-    <DbContext.Provider value={db}>
-      <ThemeProvider db={db}>
-        <LanguageProvider db={db}>
-          <Slot />
-        </LanguageProvider>
-      </ThemeProvider>
-    </DbContext.Provider>
+    <SafeAreaProvider>
+      <DbContext.Provider value={db}>
+        <ThemeProvider db={db}>
+          <LanguageProvider db={db}>
+            <Slot />
+          </LanguageProvider>
+        </ThemeProvider>
+      </DbContext.Provider>
+    </SafeAreaProvider>
   );
 }
 

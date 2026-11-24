@@ -4,7 +4,6 @@ import {
   FlatList,
   Modal,
   Platform,
-  SafeAreaView,
   ScrollView,
   Share,
   StyleSheet,
@@ -13,6 +12,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useDb } from '../_layout';
@@ -307,7 +307,7 @@ export default function SalesScreen() {
   ];
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
+    <SafeAreaView edges={['top']} style={[styles.safeArea, { backgroundColor: colors.background }]}>
       <Header title={t('sales_history')} subtitle="Receipts & Invoices" />
 
       <View style={styles.searchRow}>
@@ -330,17 +330,33 @@ export default function SalesScreen() {
       </View>
 
       <View style={styles.filterRow}>
-        {filters.map((item) => (
-          <TouchableOpacity
-            key={item.id}
-            style={[styles.filterChip, { backgroundColor: colors.surface, borderColor: colors.border }, filter === item.id && { backgroundColor: colors.primary, borderColor: colors.primary }]}
-            onPress={() => setFilter(item.id)}
-            accessibilityRole="button"
-            accessibilityState={{ selected: filter === item.id }}
-          >
-            <Text style={[styles.filterText, { color: colors.textSecondary }, filter === item.id && { color: colors.white }]}>{item.label}</Text>
-          </TouchableOpacity>
-        ))}
+        {filters.map((item) => {
+          const isActive = filter === item.id;
+          return (
+            <TouchableOpacity
+              key={item.id}
+              style={[
+                styles.filterChip,
+                {
+                  backgroundColor: isActive ? colors.accent : colors.surface,
+                  borderColor: isActive ? colors.accent : colors.border,
+                },
+              ]}
+              onPress={() => setFilter(item.id)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: isActive }}
+            >
+              <Text
+                style={[
+                  styles.filterText,
+                  { color: isActive ? colors.white : colors.textSecondary },
+                ]}
+              >
+                {item.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
       </View>
 
       <FlatList
@@ -372,21 +388,21 @@ export default function SalesScreen() {
                     <Ionicons
                       name={item.payment_methods.toLowerCase().includes('card') ? 'card-outline' : 'cash-outline'}
                       size={18}
-                      color={colors.primary}
+                      color={colors.accent}
                     />
                   </View>
                   <View style={styles.saleTitleGroup}>
                     <Text style={[styles.invoice, { color: colors.text }]}>{item.invoice_number}</Text>
-                    <Text style={styles.saleDate}>
+                    <Text style={[styles.saleDate, { color: colors.textSecondary }]}>
                       {new Date(item.completed_at ?? item.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                     </Text>
                   </View>
                 </View>
-                <Text style={styles.saleTotal}>{money(item.total_cents)}</Text>
+                <Text style={[styles.saleTotal, { color: colors.accent }]}>{money(item.total_cents)}</Text>
               </View>
 
               <View style={styles.saleBottom}>
-                <Text style={styles.saleMeta}>
+                <Text style={[styles.saleMeta, { color: colors.textSecondary }]}>
                   {item.item_count} {item.item_count === 1 ? 'line' : 'lines'} · {item.payment_methods.split(',').filter(Boolean).join(', ').toUpperCase() || 'PAID'}
                 </Text>
                 <View style={[
@@ -416,13 +432,13 @@ export default function SalesScreen() {
               <View>
                 <Text style={[styles.modalTitle, { color: colors.text }]}>Receipt {selectedSale?.invoice_number}</Text>
                 {selectedSale && (
-                  <Text style={styles.saleDate}>
+                  <Text style={[styles.saleDate, { color: colors.textSecondary }]}>
                     {new Date(selectedSale.completed_at ?? selectedSale.created_at).toLocaleString()} · {statusLabel[selectedSale.status] ?? selectedSale.status}
                   </Text>
                 )}
               </View>
               <TouchableOpacity onPress={openPrintPreview} style={styles.previewBtn} accessibilityLabel="Thermal print preview">
-                <Text style={styles.previewBtnText}>Print Preview</Text>
+                <Text style={[styles.previewBtnText, { color: colors.accent }]}>Print Preview</Text>
               </TouchableOpacity>
             </View>
 
@@ -431,9 +447,9 @@ export default function SalesScreen() {
                 <View key={item.id} style={[styles.itemRow, { borderBottomColor: colors.border }]}>
                   <View style={styles.itemDescription}>
                     <Text style={[styles.itemName, { color: colors.text }]}>{item.product_name}</Text>
-                    <Text style={styles.saleDate}>{item.quantity_milli / 1000} × {money(item.unit_price_cents)}</Text>
+                    <Text style={[styles.saleDate, { color: colors.textSecondary }]}>{item.quantity_milli / 1000} × {money(item.unit_price_cents)}</Text>
                   </View>
-                  <Text style={styles.itemTotal}>{money(item.line_total_cents)}</Text>
+                  <Text style={[styles.itemTotal, { color: colors.text }]}>{money(item.line_total_cents)}</Text>
                 </View>
               ))}
             </ScrollView>
@@ -448,11 +464,11 @@ export default function SalesScreen() {
               </View>
             )}
 
-            <Text style={styles.paymentHeading}>Payment</Text>
+            <Text style={[styles.paymentHeading, { color: colors.textSecondary }]}>Payment</Text>
             {payments.map((payment) => (
               <View key={payment.id} style={styles.paymentRow}>
-                <Text style={styles.saleMeta}>{payment.method.toUpperCase()}</Text>
-                <Text style={styles.saleMeta}>{money(payment.amount_cents)}</Text>
+                <Text style={[styles.saleMeta, { color: colors.textSecondary }]}>{payment.method.toUpperCase()}</Text>
+                <Text style={[styles.saleMeta, { color: colors.text }]}>{money(payment.amount_cents)}</Text>
               </View>
             ))}
 
@@ -490,9 +506,9 @@ export default function SalesScreen() {
       {/* Thermal Print Preview Modal */}
       <Modal visible={previewOpen} animationType="slide" transparent onRequestClose={() => setPreviewOpen(false)}>
         <View style={styles.modalShade}>
-          <View style={[styles.modalCard, { maxHeight: '90%' }]}>
-            <Text style={styles.modalTitle}>Thermal Receipt Preview (58mm)</Text>
-            <Text style={styles.modalHint}>Standard ESC/POS monospace layout</Text>
+          <View style={[styles.modalCard, { maxHeight: '90%', backgroundColor: colors.surface }]}>
+            <Text style={[styles.modalTitle, { color: colors.text }]}>Thermal Receipt Preview (58mm)</Text>
+            <Text style={[styles.modalHint, { color: colors.textSecondary }]}>Standard ESC/POS monospace layout</Text>
             <ScrollView style={styles.thermalPaper}>
               <Text style={styles.thermalText}>{monospaceText}</Text>
             </ScrollView>
@@ -514,11 +530,11 @@ export default function SalesScreen() {
       {/* Refund / Return Modal */}
       <Modal visible={refundOpen} animationType="slide" transparent onRequestClose={() => setRefundOpen(false)}>
         <View style={styles.modalShade}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>
+          <View style={[styles.modalCard, { backgroundColor: colors.surface }]}>
+            <Text style={[styles.modalTitle, { color: colors.text }]}>
               {refundMode === 'full' ? 'Full Sale Refund' : 'Return Specific Items'}
             </Text>
-            <Text style={styles.saleDate}>
+            <Text style={[styles.saleDate, { color: colors.textSecondary }]}>
               Invoice {selectedSale?.invoice_number} · Total {money(refundMode === 'full' ? selectedSale?.total_cents ?? 0 : partialReturnTotal)}
             </Text>
 
@@ -531,16 +547,16 @@ export default function SalesScreen() {
                   return (
                     <View key={item.id} style={styles.partialRow}>
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.itemName}>{item.product_name}</Text>
-                        <Text style={styles.saleDate}>Max: {maxUnits} · {money(item.unit_price_cents)}/ea</Text>
+                        <Text style={[styles.itemName, { color: colors.text }]}>{item.product_name}</Text>
+                        <Text style={[styles.saleDate, { color: colors.textSecondary }]}>Max: {maxUnits} · {money(item.unit_price_cents)}/ea</Text>
                       </View>
                       <View style={styles.partialControls}>
-                        <TouchableOpacity style={styles.qtyBtn} onPress={() => changePartialQty(item.id, item.quantity_milli, -1)}>
-                          <Text style={styles.qtyText}>−</Text>
+                        <TouchableOpacity style={[styles.qtyBtn, { backgroundColor: colors.backgroundSecondary }]} onPress={() => changePartialQty(item.id, item.quantity_milli, -1)}>
+                          <Text style={[styles.qtyText, { color: colors.text }]}>−</Text>
                         </TouchableOpacity>
-                        <Text style={styles.qty}>{returningMilli / 1000}</Text>
-                        <TouchableOpacity style={styles.qtyBtn} onPress={() => changePartialQty(item.id, item.quantity_milli, 1)}>
-                          <Text style={styles.qtyText}>+</Text>
+                        <Text style={[styles.qty, { color: colors.text }]}>{returningMilli / 1000}</Text>
+                        <TouchableOpacity style={[styles.qtyBtn, { backgroundColor: colors.backgroundSecondary }]} onPress={() => changePartialQty(item.id, item.quantity_milli, 1)}>
+                          <Text style={[styles.qtyText, { color: colors.text }]}>+</Text>
                         </TouchableOpacity>
                       </View>
                     </View>
@@ -549,34 +565,40 @@ export default function SalesScreen() {
               </ScrollView>
             )}
 
-            <Text style={styles.paymentHeading}>Refund payment method</Text>
+            <Text style={[styles.paymentHeading, { color: colors.textSecondary }]}>Refund payment method</Text>
             <View style={styles.refundMethods}>
               {(['cash', 'card', 'transfer', 'other'] as PaymentMethod[]).map((method) => (
                 <TouchableOpacity
                   key={method}
-                  style={[styles.refundMethod, refundMethod === method && styles.refundMethodActive]}
+                  style={[
+                    styles.refundMethod,
+                    {
+                      backgroundColor: refundMethod === method ? colors.accent : colors.backgroundSecondary,
+                      borderColor: refundMethod === method ? colors.accent : colors.border,
+                    },
+                  ]}
                   onPress={() => setRefundMethod(method)}
                   accessibilityRole="button"
                   accessibilityState={{ selected: refundMethod === method }}
                 >
-                  <Text style={[styles.refundMethodText, refundMethod === method && styles.refundMethodTextActive]}>
+                  <Text style={[styles.refundMethodText, { color: refundMethod === method ? colors.white : colors.textSecondary }]}>
                     {method === 'transfer' ? 'Transfer' : method.charAt(0).toUpperCase() + method.slice(1)}
                   </Text>
                 </TouchableOpacity>
               ))}
             </View>
 
-            <Text style={styles.paymentHeading}>Reason (optional)</Text>
+            <Text style={[styles.paymentHeading, { color: colors.textSecondary }]}>Reason (optional)</Text>
             <TextInput
               value={refundReason}
               onChangeText={setRefundReason}
               placeholder="e.g. Customer return, damaged item"
               placeholderTextColor={colors.textMuted}
-              style={styles.reasonInput}
+              style={[styles.reasonInput, { backgroundColor: colors.background, borderColor: colors.border, color: colors.text }]}
               accessibilityLabel="Refund reason"
             />
 
-            <Text style={styles.saleDate}>
+            <Text style={[styles.saleDate, { color: colors.textSecondary }]}>
               Restores stock ledger entries for returned items.
             </Text>
 
@@ -596,9 +618,9 @@ export default function SalesScreen() {
       {/* Manager PIN Authorization Modal */}
       <Modal visible={pinModalVisible} transparent animationType="fade" onRequestClose={() => setPinModalVisible(false)}>
         <View style={styles.modalShade}>
-          <View style={[styles.modalCard, { paddingBottom: spacing.xxl }]}>
-            <Text style={styles.modalTitle}>Manager Authorization</Text>
-            <Text style={styles.modalHint}>Enter 4-digit manager PIN to authorize this refund</Text>
+          <View style={[styles.modalCard, { paddingBottom: spacing.xxl, backgroundColor: colors.surface }]}>
+            <Text style={[styles.modalTitle, { color: colors.text }]}>Manager Authorization</Text>
+            <Text style={[styles.modalHint, { color: colors.textSecondary }]}>Enter 4-digit manager PIN to authorize this refund</Text>
             <TextInput
               value={enteredPin}
               onChangeText={setEnteredPin}
@@ -608,7 +630,7 @@ export default function SalesScreen() {
               secureTextEntry
               maxLength={8}
               autoFocus
-              style={styles.reasonInput}
+              style={[styles.reasonInput, { backgroundColor: colors.background, borderColor: colors.border, color: colors.text }]}
               accessibilityLabel="Manager PIN"
             />
             <View style={styles.modalActions}>
@@ -623,10 +645,11 @@ export default function SalesScreen() {
 }
 
 function ReceiptValue(props: { label: string; value: number; emphasized?: boolean }) {
+  const { colors } = useTheme();
   return (
     <View style={styles.receiptValueRow}>
-      <Text style={[styles.receiptLabel, props.emphasized && styles.receiptEmphasis]}>{props.label}</Text>
-      <Text style={[styles.receiptAmount, props.emphasized && styles.receiptEmphasis]}>{money(props.value)}</Text>
+      <Text style={[styles.receiptLabel, { color: colors.textSecondary }, props.emphasized && { color: colors.text, fontWeight: '700', fontSize: 15 }]}>{props.label}</Text>
+      <Text style={[styles.receiptAmount, { color: colors.text }, props.emphasized && { color: colors.accent, fontWeight: '800', fontSize: 16 }]}>{money(props.value)}</Text>
     </View>
   );
 }

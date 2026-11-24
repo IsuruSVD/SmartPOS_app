@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Modal,
   StyleSheet,
@@ -12,6 +12,7 @@ import {
   Vibration,
 } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
 import { colors, spacing, shadows } from '../theme';
 
 export interface ScannedItemRecord {
@@ -34,6 +35,8 @@ interface BarcodeScannerModalProps {
   visible: boolean;
   onClose: () => void;
   onScan: (barcode: string) => BarcodeScanResult | void;
+  title?: string;
+  mode?: 'pos' | 'capture';
   sampleBarcodes?: { name: string; barcode: string; priceCents?: number }[];
   cartCount?: number;
   cartTotalCents?: number;
@@ -43,13 +46,17 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
   visible,
   onClose,
   onScan,
+  title,
+  mode = 'pos',
   sampleBarcodes = [],
   cartCount = 0,
   cartTotalCents = 0,
 }) => {
+  const isCaptureMode = mode === 'capture';
+  const [permission, requestPermission] = useCameraPermissions();
   const [manualCode, setManualCode] = useState('');
   const [torchEnabled, setTorchEnabled] = useState(false);
-  const [rapidScanMode, setRapidScanMode] = useState(true);
+  const [rapidScanMode, setRapidScanMode] = useState(!isCaptureMode);
   const [recentScans, setRecentScans] = useState<ScannedItemRecord[]>([]);
   const [feedback, setFeedback] = useState<{
     type: 'idle' | 'success' | 'error';
@@ -58,19 +65,30 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
   }>({ type: 'idle', title: '' });
 
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastScannedRef = useRef<{ code: string; time: number } | null>(null);
+  const scanLockRef = useRef<boolean>(false);
 
-  // Reset local session state on modal open
+  // Reset session state and auto-request permission on modal open
   useEffect(() => {
     if (visible) {
       setRecentScans([]);
       setFeedback({ type: 'idle', title: '' });
       setManualCode('');
+      setRapidScanMode(!isCaptureMode);
+      lastScannedRef.current = null;
+      scanLockRef.current = false;
+
+      // Automatically request camera permission if not yet granted
+      if (Platform.OS !== 'web' && (!permission || !permission.granted)) {
+        requestPermission();
+      }
     } else {
       if (feedbackTimerRef.current) {
         clearTimeout(feedbackTimerRef.current);
       }
+      setTorchEnabled(false);
     }
-  }, [visible]);
+  }, [visible, isCaptureMode]);
 
   const triggerFeedback = (success: boolean, name?: string, priceCents?: number, rawCode?: string) => {
     // 1. Haptic Feedback
@@ -94,8 +112,8 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
     if (success) {
       setFeedback({
         type: 'success',
-        title: `✓ Added: ${name || rawCode}`,
-        subtitle: priceCents !== undefined ? `LKR ${(priceCents / 100).toFixed(2)}` : undefined,
+        title: isCaptureMode ? '✓ Barcode Captured' : `✓ Added: ${name || rawCode}`,
+        subtitle: isCaptureMode ? (rawCode || name) : (priceCents !== undefined ? `LKR ${(priceCents / 100).toFixed(2)}` : undefined),
       });
     } else {
       setFeedback({
@@ -132,11 +150,51 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
     setRecentScans((prev) => [newRecord, ...prev.slice(0, 9)]);
     triggerFeedback(isSuccess, itemName, itemPrice, trimmed);
 
-    // If single scan mode is toggled, close immediately
-    if (!rapidScanMode) {
+    // If capture mode or single scan mode, close modal
+    if (isCaptureMode) {
+      setTimeout(() => {
+        onClose();
+      }, 350);
+    } else if (!rapidScanMode) {
       onClose();
     }
   };
+
+  // Camera real-time barcode handler with cooldown and debounce
+  const handleCameraBarcodeScanned = useCallback(
+    (scanningResult: BarcodeScanningResult) => {
+      const rawData = scanningResult?.data;
+      if (!rawData) return;
+      const trimmed = String(rawData).trim();
+      if (!trimmed) return;
+
+      const now = Date.now();
+      // Debounce: prevent duplicate scan of same barcode within 2500ms, or different barcode within 1200ms
+      if (lastScannedRef.current) {
+        const isSameCode = lastScannedRef.current.code.toLowerCase() === trimmed.toLowerCase();
+        const elapsed = now - lastScannedRef.current.time;
+        const cooldown = isSameCode ? 2500 : 1200;
+        if (elapsed < cooldown) {
+          return;
+        }
+      }
+
+      if (scanLockRef.current) {
+        return;
+      }
+
+      lastScannedRef.current = { code: trimmed, time: now };
+      scanLockRef.current = true;
+
+      processBarcode(trimmed);
+
+      // Release scan lock after delay so next scan can be captured cleanly
+      setTimeout(() => {
+        scanLockRef.current = false;
+      }, 1000);
+    },
+    [rapidScanMode, isCaptureMode, onScan]
+  );
 
   const handleManualSubmit = () => {
     const trimmed = manualCode.trim();
@@ -161,6 +219,13 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
 
   const totalSessionAdded = recentScans.filter((s) => s.success).length;
 
+  const displayTitle = title || (isCaptureMode ? 'Scan Product Barcode' : 'Barcode Scanner');
+  const displaySubtitle = isCaptureMode
+    ? 'Align product barcode in camera frame'
+    : rapidScanMode
+    ? 'Continuous Rapid-Scan Mode'
+    : 'Single-Scan Mode';
+
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.backdrop}>
@@ -175,30 +240,32 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
                   color={feedback.type === 'success' ? colors.success : colors.accent}
                 />
               </View>
-              <View>
-                <Text style={styles.headerTitle}>Barcode Scanner</Text>
-                <Text style={styles.headerSubtitle}>
-                  {rapidScanMode ? 'Continuous Rapid-Scan Mode' : 'Single-Scan Mode'}
+              <View style={{ flex: 1 }}>
+                <Text style={styles.headerTitle} numberOfLines={1}>{displayTitle}</Text>
+                <Text style={styles.headerSubtitle} numberOfLines={1}>
+                  {displaySubtitle}
                 </Text>
               </View>
             </View>
 
             <View style={styles.headerActions}>
-              {/* Rapid Mode Toggle */}
-              <TouchableOpacity
-                style={[styles.modeToggle, rapidScanMode && styles.modeToggleActive]}
-                onPress={() => setRapidScanMode(!rapidScanMode)}
-                accessibilityLabel="Toggle Rapid Continuous Scan"
-              >
-                <Ionicons
-                  name={rapidScanMode ? 'flash' : 'flash-outline'}
-                  size={14}
-                  color={rapidScanMode ? '#FEF08A' : '#94A3B8'}
-                />
-                <Text style={[styles.modeToggleText, rapidScanMode && styles.modeToggleTextActive]}>
-                  {rapidScanMode ? 'Rapid ON' : 'Single'}
-                </Text>
-              </TouchableOpacity>
+              {/* Rapid Mode Toggle (Only in POS mode) */}
+              {!isCaptureMode && (
+                <TouchableOpacity
+                  style={[styles.modeToggle, rapidScanMode && styles.modeToggleActive]}
+                  onPress={() => setRapidScanMode(!rapidScanMode)}
+                  accessibilityLabel="Toggle Rapid Continuous Scan"
+                >
+                  <Ionicons
+                    name={rapidScanMode ? 'flash' : 'flash-outline'}
+                    size={14}
+                    color={rapidScanMode ? '#FEF08A' : '#94A3B8'}
+                  />
+                  <Text style={[styles.modeToggleText, rapidScanMode && styles.modeToggleTextActive]}>
+                    {rapidScanMode ? 'Rapid ON' : 'Single'}
+                  </Text>
+                </TouchableOpacity>
+              )}
 
               {/* Torch Toggle */}
               <TouchableOpacity
@@ -220,10 +287,61 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
             </View>
           </View>
 
-          {/* Viewfinder / Camera Simulation Area */}
+          {/* Viewfinder / Live Camera Area */}
           <View style={[styles.viewfinderContainer, feedback.type === 'success' && styles.viewfinderSuccess]}>
-            <View style={styles.reticle}>
-              {/* Corner brackets with dynamic pulse color */}
+            {Platform.OS !== 'web' && permission?.granted ? (
+              <CameraView
+                style={StyleSheet.absoluteFillObject}
+                facing="back"
+                enableTorch={torchEnabled}
+                barcodeScannerSettings={{
+                  barcodeTypes: [
+                    'qr',
+                    'ean13',
+                    'ean8',
+                    'upc_a',
+                    'upc_e',
+                    'code128',
+                    'code39',
+                    'code93',
+                    'itf14',
+                    'codabar',
+                  ],
+                }}
+                onBarcodeScanned={feedback.type === 'idle' ? handleCameraBarcodeScanned : undefined}
+              />
+            ) : (
+              <View style={styles.permissionFallback}>
+                <Ionicons
+                  name={permission?.status === 'denied' ? 'alert-circle-outline' : 'camera-outline'}
+                  size={32}
+                  color="#94A3B8"
+                />
+                <Text style={styles.permissionTitle}>
+                  {permission?.status === 'denied'
+                    ? 'Camera Permission Denied'
+                    : 'Camera Access Needed'}
+                </Text>
+                <Text style={styles.permissionSubtitle}>
+                  {permission?.status === 'denied'
+                    ? 'Please enable camera in app settings to scan physical barcodes, or use manual entry below.'
+                    : 'Allow camera access to scan barcodes automatically.'}
+                </Text>
+                {permission?.status !== 'denied' && (
+                  <TouchableOpacity
+                    style={styles.permissionBtn}
+                    onPress={() => requestPermission()}
+                    accessibilityLabel="Grant Camera Access"
+                  >
+                    <Ionicons name="camera" size={15} color={colors.white} />
+                    <Text style={styles.permissionBtnText}>Enable Camera</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            )}
+
+            {/* Reticle with dynamic pulse color */}
+            <View style={styles.reticle} pointerEvents="none">
               <View style={[styles.corner, styles.cornerTL, { borderColor: reticleColor }]} />
               <View style={[styles.corner, styles.cornerTR, { borderColor: reticleColor }]} />
               <View style={[styles.corner, styles.cornerBL, { borderColor: reticleColor }]} />
@@ -265,11 +383,15 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
                 </View>
               </View>
             ) : (
-              <Text style={styles.instructionText}>
-                {rapidScanMode
-                  ? '⚡ Rapid Scan: Align barcodes in reticle to scan continuously'
-                  : 'Align barcode within frame to scan once'}
-              </Text>
+              <View style={styles.instructionBadge}>
+                <Text style={styles.instructionText}>
+                  {isCaptureMode
+                    ? 'Align barcode inside frame to capture'
+                    : rapidScanMode
+                    ? '⚡ Rapid Scan: Align barcode inside the frame'
+                    : 'Align barcode inside the frame to scan once'}
+                </Text>
+              </View>
             )}
           </View>
 
@@ -296,8 +418,8 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
             </View>
           </View>
 
-          {/* Quick Test Barcode Simulation Chips */}
-          {sampleBarcodes.length > 0 && (
+          {/* Quick Test Barcode Simulation Chips (Only in POS mode) */}
+          {!isCaptureMode && sampleBarcodes.length > 0 && (
             <View style={styles.sampleSection}>
               <Text style={styles.sampleTitle}>Tap catalog item to simulate scan:</Text>
               <View style={styles.sampleChipsRow}>
@@ -317,65 +439,74 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
             </View>
           )}
 
-          {/* Bottom Mini-Summary (Continuous Scan Status) */}
-          <View style={styles.miniSummarySection}>
-            <View style={styles.summaryHeaderRow}>
-              <View style={styles.summaryBadge}>
-                <Ionicons name="cart" size={14} color={colors.white} />
-                <Text style={styles.summaryBadgeText}>
-                  Cart: {cartCount} items
-                </Text>
-              </View>
-              {cartTotalCents > 0 && (
-                <Text style={styles.summaryTotalText}>
-                  Total: LKR {(cartTotalCents / 100).toFixed(2)}
-                </Text>
-              )}
-              {totalSessionAdded > 0 && (
-                <View style={styles.sessionCountTag}>
-                  <Text style={styles.sessionCountText}>+{totalSessionAdded} this session</Text>
-                </View>
-              )}
+          {/* Bottom Section */}
+          {isCaptureMode ? (
+            <View style={styles.captureFooter}>
+              <TouchableOpacity style={styles.cancelCaptureBtn} onPress={onClose}>
+                <Ionicons name="close" size={18} color={colors.white} />
+                <Text style={styles.doneBtnText}>Cancel</Text>
+              </TouchableOpacity>
             </View>
-
-            {/* Recent Scans Feed */}
-            {recentScans.length > 0 ? (
-              <ScrollView
-                style={styles.recentScansList}
-                nestedScrollEnabled
-                showsVerticalScrollIndicator={false}
-              >
-                {recentScans.slice(0, 3).map((item) => (
-                  <View key={item.id} style={styles.recentScanItem}>
-                    <Ionicons
-                      name={item.success ? 'checkmark-circle' : 'close-circle'}
-                      size={15}
-                      color={item.success ? colors.success : colors.danger}
-                    />
-                    <Text style={styles.recentScanName} numberOfLines={1}>
-                      {item.name}
-                    </Text>
-                    {item.priceCents !== undefined && (
-                      <Text style={styles.recentScanPrice}>
-                        LKR {(item.priceCents / 100).toFixed(2)}
-                      </Text>
-                    )}
-                    <Text style={styles.recentScanTime}>{item.time}</Text>
+          ) : (
+            <View style={styles.miniSummarySection}>
+              <View style={styles.summaryHeaderRow}>
+                <View style={styles.summaryBadge}>
+                  <Ionicons name="cart" size={14} color={colors.white} />
+                  <Text style={styles.summaryBadgeText}>
+                    Cart: {cartCount} items
+                  </Text>
+                </View>
+                {cartTotalCents > 0 && (
+                  <Text style={styles.summaryTotalText}>
+                    Total: LKR {(cartTotalCents / 100).toFixed(2)}
+                  </Text>
+                )}
+                {totalSessionAdded > 0 && (
+                  <View style={styles.sessionCountTag}>
+                    <Text style={styles.sessionCountText}>+{totalSessionAdded} this session</Text>
                   </View>
-                ))}
-              </ScrollView>
-            ) : (
-              <Text style={styles.emptyScansText}>No items scanned yet in this session.</Text>
-            )}
+                )}
+              </View>
 
-            {/* Finish Scanning Button */}
-            <TouchableOpacity style={styles.doneBtn} onPress={onClose}>
-              <Ionicons name="checkmark-done" size={18} color={colors.white} />
-              <Text style={styles.doneBtnText}>
-                {cartCount > 0 ? `Done Scanning (${cartCount} in Cart)` : 'Done / Close'}
-              </Text>
-            </TouchableOpacity>
-          </View>
+              {/* Recent Scans Feed */}
+              {recentScans.length > 0 ? (
+                <ScrollView
+                  style={styles.recentScansList}
+                  nestedScrollEnabled
+                  showsVerticalScrollIndicator={false}
+                >
+                  {recentScans.slice(0, 3).map((item) => (
+                    <View key={item.id} style={styles.recentScanItem}>
+                      <Ionicons
+                        name={item.success ? 'checkmark-circle' : 'close-circle'}
+                        size={15}
+                        color={item.success ? colors.success : colors.danger}
+                      />
+                      <Text style={styles.recentScanName} numberOfLines={1}>
+                        {item.name}
+                      </Text>
+                      {item.priceCents !== undefined && (
+                        <Text style={styles.recentScanPrice}>
+                          LKR {(item.priceCents / 100).toFixed(2)}
+                        </Text>
+                      )}
+                      <Text style={styles.recentScanTime}>{item.time}</Text>
+                    </View>
+                  ))}
+                </ScrollView>
+              ) : (
+                <Text style={styles.emptyScansText}>No items scanned yet in this session.</Text>
+              )}
+
+              {/* Finish Scanning Button */}
+              <TouchableOpacity style={styles.doneBtn} onPress={onClose}>
+                <Ionicons name="checkmark-done" size={18} color={colors.white} />
+                <Text style={styles.doneBtnText}>
+                  {cartCount > 0 ? `Done Scanning (${cartCount} in Cart)` : 'Done / Close'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
         </View>
       </View>
     </Modal>
@@ -424,7 +555,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(16, 185, 129, 0.2)',
   },
   headerTitle: {
-    fontSize: 17,
+    fontSize: 16,
     fontWeight: '800',
     color: colors.white,
   },
@@ -476,7 +607,7 @@ const styles = StyleSheet.create({
   viewfinderContainer: {
     alignItems: 'center',
     justifyContent: 'center',
-    height: 165,
+    height: 195,
     backgroundColor: '#0F172A',
     borderRadius: 16,
     borderWidth: 1,
@@ -488,9 +619,43 @@ const styles = StyleSheet.create({
   viewfinderSuccess: {
     borderColor: colors.success,
   },
+  permissionFallback: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.lg,
+    gap: 6,
+  },
+  permissionTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.white,
+    textAlign: 'center',
+    marginTop: 2,
+  },
+  permissionSubtitle: {
+    fontSize: 11,
+    color: '#94A3B8',
+    textAlign: 'center',
+    lineHeight: 15,
+  },
+  permissionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.accent,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 8,
+    marginTop: 4,
+  },
+  permissionBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.white,
+  },
   reticle: {
     width: 210,
-    height: 105,
+    height: 115,
     position: 'relative',
     justifyContent: 'center',
     alignItems: 'center',
@@ -510,13 +675,19 @@ const styles = StyleSheet.create({
     opacity: 0.9,
     borderRadius: 1,
   },
+  instructionBadge: {
+    position: 'absolute',
+    bottom: 8,
+    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
   instructionText: {
-    color: '#94A3B8',
+    color: '#E2E8F0',
     fontSize: 11,
-    fontWeight: '500',
-    marginTop: 8,
+    fontWeight: '600',
     textAlign: 'center',
-    paddingHorizontal: spacing.sm,
   },
   feedbackBanner: {
     position: 'absolute',
@@ -611,6 +782,18 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: '#93C5FD',
     fontWeight: '600',
+  },
+  captureFooter: {
+    marginTop: spacing.sm,
+  },
+  cancelCaptureBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#334155',
+    borderRadius: 10,
+    paddingVertical: 9,
   },
   miniSummarySection: {
     marginTop: spacing.sm,

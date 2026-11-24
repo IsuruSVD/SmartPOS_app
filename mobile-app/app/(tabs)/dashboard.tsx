@@ -5,9 +5,9 @@ import {
   StyleSheet,
   Text,
   View,
-  SafeAreaView,
   TouchableOpacity,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useDb } from '../_layout';
@@ -87,49 +87,9 @@ export default function DashboardScreen() {
   useFocusEffect(useCallback(() => { load().catch(() => undefined); }, [load]));
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
+    <SafeAreaView edges={['top']} style={[styles.safeArea, { backgroundColor: colors.background }]}>
       <Header title={t('nav_dashboard')} subtitle={new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })} />
       <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
-
-        {/* Quick Action Command Center */}
-        <View style={styles.quickActionsRow}>
-          <TouchableOpacity
-            style={[styles.actionTile, { backgroundColor: colors.accent }]}
-            onPress={() => router.push('/(tabs)/pos')}
-            accessibilityLabel="New Sale"
-          >
-            <Ionicons name="cart" size={20} color={colors.white} />
-            <Text style={styles.actionTileText}>New Sale</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.actionTileSecondary, { backgroundColor: colors.surface, borderColor: colors.border }]}
-            onPress={() => router.push('/(tabs)/products')}
-            accessibilityLabel="Manage Inventory"
-          >
-            <Ionicons name="cube-outline" size={20} color={colors.primary} />
-            <Text style={[styles.actionTileSecondaryText, { color: colors.text }]}>{t('nav_products')}</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.actionTileSecondary, { backgroundColor: colors.surface, borderColor: colors.border }]}
-            onPress={() => router.push('/(tabs)/sales')}
-            accessibilityLabel="Transactions"
-          >
-            <Ionicons name="receipt-outline" size={20} color={colors.primary} />
-            <Text style={[styles.actionTileSecondaryText, { color: colors.text }]}>{t('nav_sales')}</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.actionTileSecondary, { backgroundColor: colors.surface, borderColor: colors.border }]}
-            onPress={() => router.push('/(tabs)/settings')}
-            accessibilityLabel="Reports & Z-Report"
-          >
-            <Ionicons name="pie-chart-outline" size={20} color={colors.primary} />
-            <Text style={[styles.actionTileSecondaryText, { color: colors.text }]}>{t('nav_settings')}</Text>
-          </TouchableOpacity>
-        </View>
-
         {/* Executive KPI Grid */}
         <View style={styles.grid}>
           {/* Net Sales */}
@@ -166,7 +126,7 @@ export default function DashboardScreen() {
             </View>
             <Text style={[styles.kpiValue, { color: colors.text }]}>{metrics ? money(metrics.grossProfitCents) : '--'}</Text>
             <View style={[styles.marginPill, isDark && { backgroundColor: 'rgba(124,58,237,0.2)' }]}>
-              <Text style={styles.marginPillText}>{metrics ? `${metrics.profitMarginPct}% Margin` : '0% Margin'}</Text>
+              <Text style={[styles.marginPillText, { color: isDark ? '#C4B5FD' : '#7C3AED' }]}>{metrics ? `${metrics.profitMarginPct}% Margin` : '0% Margin'}</Text>
             </View>
           </View>
 

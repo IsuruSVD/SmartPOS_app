@@ -100,13 +100,13 @@ export const darkColors: ThemeColors = {
 
   // Status & semantic colors
   success: '#10B981', // Emerald 500
-  successDark: '#059669',
+  successDark: '#34D399', // Emerald 400 (Vivid & readable on dark backgrounds)
   successLight: 'rgba(16, 185, 129, 0.15)',
   warning: '#F59E0B', // Amber 500
-  warningDark: '#D97706',
+  warningDark: '#FBBF24', // Amber 400 (Vivid & readable on dark backgrounds)
   warningLight: 'rgba(245, 158, 11, 0.15)',
   danger: '#EF4444', // Red 500
-  dangerDark: '#DC2626',
+  dangerDark: '#F87171', // Red 400 (Vivid & readable on dark backgrounds)
   dangerLight: 'rgba(239, 68, 68, 0.15)',
   info: '#38BDF8',
   infoLight: 'rgba(56, 189, 248, 0.15)',

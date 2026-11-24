@@ -12,6 +12,12 @@
       ],
       [
         "expo-sqlite"
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow SmartPOS to access your camera to scan item barcodes."
+        }
       ]
     ]
   }

@@ -2,27 +2,36 @@ import React from 'react';
 import { StyleSheet, Platform } from 'react-native';
 import { Tabs } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { shadows } from '../../src/ui/theme';
 import { useTheme } from '../../src/ui/ThemeContext';
 import { useLanguage } from '../../src/i18n/LanguageContext';
 
 export default function TabLayout() {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const { t } = useLanguage();
+  const insets = useSafeAreaInsets();
+
+  // Bottom inset for Android 3-button/gesture navigation and iOS home indicator
+  const bottomInset = insets.bottom;
+  const tabBarHeight = 58 + bottomInset;
 
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: colors.accent,
-        tabBarInactiveTintColor: colors.textSecondary,
-        tabBarStyle: [
-          styles.tabBar,
-          {
-            backgroundColor: colors.surface,
-            borderTopColor: colors.border,
-          },
-        ],
+        tabBarInactiveTintColor: isDark ? '#94A3B8' : '#64748B',
+        tabBarStyle: {
+          backgroundColor: colors.surface,
+          borderTopColor: colors.border,
+          borderTopWidth: 1,
+          height: tabBarHeight,
+          paddingBottom: Math.max(bottomInset, 6),
+          paddingTop: 6,
+          elevation: 10,
+          ...shadows.card,
+        },
         tabBarLabelStyle: styles.tabBarLabel,
         tabBarItemStyle: styles.tabBarItem,
       }}
@@ -77,16 +86,9 @@ export default function TabLayout() {
 }
 
 const styles = StyleSheet.create({
-  tabBar: {
-    height: Platform.OS === 'ios' ? 88 : 68,
-    paddingBottom: Platform.OS === 'ios' ? 26 : 10,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    ...shadows.card,
-  },
   tabBarLabel: {
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: '700',
     marginTop: 2,
   },
   tabBarItem: {

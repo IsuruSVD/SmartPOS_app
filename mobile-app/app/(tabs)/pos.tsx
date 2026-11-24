@@ -1,9 +1,9 @@
-﻿import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Alert,
   FlatList,
+  KeyboardAvoidingView,
   Modal,
-  SafeAreaView,
   ScrollView,
   Share,
   StyleSheet,
@@ -13,6 +13,7 @@ import {
   View,
   Platform,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useDb } from '../_layout';
@@ -47,6 +48,9 @@ export default function PosScreen() {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [discountType, setDiscountType] = useState<'fixed' | 'percent'>('fixed');
   const [discountValue, setDiscountValue] = useState('');
+  const [discountModalOpen, setDiscountModalOpen] = useState(false);
+  const [tempDiscountType, setTempDiscountType] = useState<'fixed' | 'percent'>('fixed');
+  const [tempDiscountValue, setTempDiscountValue] = useState('');
 
   // Payment state
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
@@ -60,6 +64,8 @@ export default function PosScreen() {
   const [successModalOpen, setSuccessModalOpen] = useState(false);
   const [completedSale, setCompletedSale] = useState<{
     invoice: string;
+    subtotal: number;
+    discount: number;
     total: number;
     paid: number;
     change: number;
@@ -141,6 +147,68 @@ export default function PosScreen() {
     return Math.min(totalCents, Math.round(val * 100));
   }, [discountType, discountValue, totalCents]);
 
+  const previewDiscountCents = useMemo(() => {
+    const val = Number(tempDiscountValue);
+    if (!val || val <= 0 || isNaN(val)) return 0;
+    if (tempDiscountType === 'percent') {
+      const clampedPct = Math.min(100, Math.max(0, val));
+      return Math.round((totalCents * clampedPct) / 100);
+    }
+    return Math.min(totalCents, Math.round(val * 100));
+  }, [tempDiscountType, tempDiscountValue, totalCents]);
+
+  const openDiscountModal = () => {
+    setTempDiscountType(discountType);
+    setTempDiscountValue(discountValue);
+    setDiscountModalOpen(true);
+  };
+
+  const handleApplyDiscount = () => {
+    const val = tempDiscountValue.trim();
+    if (!val || Number(val) <= 0 || isNaN(Number(val))) {
+      setDiscountValue('');
+      setDiscountType('fixed');
+      setDiscountModalOpen(false);
+      setCashTendered('');
+      return;
+    }
+
+    const calculatedDiscount = previewDiscountCents;
+    const newFinalTotal = Math.max(0, totalCents - calculatedDiscount);
+
+    if (calculatedDiscount >= totalCents && totalCents > 0) {
+      Alert.alert(
+        '100% Discount (Free Sale)',
+        'This discount will make the bill total LKR 0.00. Are you sure you want to apply a 100% discount?',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Yes, Apply 100%',
+            style: 'destructive',
+            onPress: () => {
+              setDiscountType(tempDiscountType);
+              setDiscountValue(val);
+              setCashTendered('');
+              setDiscountModalOpen(false);
+            },
+          },
+        ]
+      );
+      return;
+    }
+
+    setDiscountType(tempDiscountType);
+    setDiscountValue(val);
+    setCashTendered('');
+    setDiscountModalOpen(false);
+  };
+
+  const removeDiscount = () => {
+    setDiscountValue('');
+    setDiscountType('fixed');
+    setCashTendered('');
+  };
+
   const finalTotalCents = Math.max(0, totalCents - discountCents);
 
   // Quick cash shortcuts
@@ -181,7 +249,7 @@ export default function PosScreen() {
   const openCheckout = () => {
     setDiscountValue('');
     setDiscountType('fixed');
-    setCashTendered((finalTotalCents / 100).toFixed(2));
+    setCashTendered('');
     setSecondaryAmount('');
     setSplitTender(false);
     setPaymentMethod('cash');
@@ -189,6 +257,11 @@ export default function PosScreen() {
   };
 
   const finishSale = async () => {
+    if (paymentMethod === 'cash' && !splitTender && !cashTendered.trim()) {
+      Alert.alert('Cash Received', 'Please enter the cash amount received from the customer, or tap "Exact".');
+      return;
+    }
+
     const primaryCents = paymentMethod === 'cash'
       ? (/^\d+(\.\d{1,2})?$/.test(cashTendered) ? Math.round(Number(cashTendered) * 100) : NaN)
       : finalTotalCents;
@@ -224,6 +297,8 @@ export default function PosScreen() {
 
       setCompletedSale({
         invoice: result.invoice_number,
+        subtotal: result.subtotal_cents,
+        discount: result.discount_cents,
         total: result.total_cents,
         paid: result.paid_cents,
         change: result.change_cents,
@@ -261,6 +336,8 @@ export default function PosScreen() {
         `--------------------------------`,
         ...completedSale.items.map((i) => `${i.name} x ${i.qty}\n  ${money(i.lineTotal)}`),
         `--------------------------------`,
+        completedSale.discount > 0 ? `Subtotal: ${money(completedSale.subtotal)}` : '',
+        completedSale.discount > 0 ? `Discount: -${money(completedSale.discount)}` : '',
         `TOTAL:   ${money(completedSale.total)}`,
         `PAID:    ${money(completedSale.paid)}`,
         completedSale.change ? `CHANGE:  ${money(completedSale.change)}` : '',
@@ -293,7 +370,8 @@ export default function PosScreen() {
           unitPriceCents: i.qty > 0 ? Math.round(i.lineTotal / i.qty) : i.lineTotal,
           lineTotalCents: i.lineTotal,
         })),
-        subtotalCents: completedSale.total,
+        subtotalCents: completedSale.subtotal,
+        discountCents: completedSale.discount,
         taxCents: 0,
         totalCents: completedSale.total,
         paidCents: completedSale.paid,
@@ -370,7 +448,8 @@ export default function PosScreen() {
           unitPriceCents: Math.round(i.lineTotal / i.qty),
           lineTotalCents: i.lineTotal,
         })),
-        subtotalCents: completedSale.total,
+        subtotalCents: completedSale.subtotal,
+        discountCents: completedSale.discount,
         taxCents: 0,
         totalCents: completedSale.total,
         paidCents: completedSale.paid,
@@ -394,14 +473,14 @@ export default function PosScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView edges={['top']} style={[styles.safeArea, { backgroundColor: colors.background }]}>
       <Header
         title="POS Register"
         subtitle="Quick Billing & Checkout"
         rightAction={
           <View style={styles.headerActions}>
             <TouchableOpacity
-              style={styles.headerBtn}
+              style={[styles.headerBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
               onPress={() => setViewMode((m) => (m === 'grid' ? 'list' : 'grid'))}
               accessibilityLabel="Toggle View Mode"
             >
@@ -427,7 +506,7 @@ export default function PosScreen() {
 
       {/* Search & Scanner Row */}
       <View style={styles.searchRow}>
-        <View style={styles.searchContainer}>
+        <View style={[styles.searchContainer, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <Ionicons name="search" size={18} color={colors.textMuted} style={styles.searchIcon} />
           <TextInput
             value={search}
@@ -444,7 +523,7 @@ export default function PosScreen() {
           ) : null}
         </View>
         <TouchableOpacity
-          style={styles.scannerBtn}
+          style={[styles.scannerBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
           onPress={() => setScannerOpen(true)}
           accessibilityLabel="Open Barcode Scanner"
         >
@@ -456,7 +535,13 @@ export default function PosScreen() {
       <View style={styles.categoryBarWrapper}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryBar}>
           <TouchableOpacity
-            style={[styles.catChip, selectedCategory === null && styles.catChipActive]}
+            style={[
+              styles.catChip,
+              {
+                backgroundColor: selectedCategory === null ? colors.accent : colors.surface,
+                borderColor: selectedCategory === null ? colors.accent : colors.border,
+              },
+            ]}
             onPress={() => setSelectedCategory(null)}
           >
             <Ionicons
@@ -465,7 +550,12 @@ export default function PosScreen() {
               color={selectedCategory === null ? colors.white : colors.textSecondary}
               style={{ marginRight: 4 }}
             />
-            <Text style={[styles.catChipText, selectedCategory === null && styles.catChipTextActive]}>
+            <Text
+              style={[
+                styles.catChipText,
+                { color: selectedCategory === null ? colors.white : colors.textSecondary },
+              ]}
+            >
               All ({products.length})
             </Text>
           </TouchableOpacity>
@@ -475,10 +565,21 @@ export default function PosScreen() {
             return (
               <TouchableOpacity
                 key={cat.id}
-                style={[styles.catChip, isSelected && styles.catChipActive]}
+                style={[
+                  styles.catChip,
+                  {
+                    backgroundColor: isSelected ? colors.accent : colors.surface,
+                    borderColor: isSelected ? colors.accent : colors.border,
+                  },
+                ]}
                 onPress={() => setSelectedCategory(isSelected ? null : cat.id)}
               >
-                <Text style={[styles.catChipText, isSelected && styles.catChipTextActive]}>
+                <Text
+                  style={[
+                    styles.catChipText,
+                    { color: isSelected ? colors.white : colors.textSecondary },
+                  ]}
+                >
                   {cat.name} ({count})
                 </Text>
               </TouchableOpacity>
@@ -513,27 +614,31 @@ export default function PosScreen() {
             return (
               <TouchableOpacity
                 activeOpacity={0.7}
-                style={[styles.gridCard, qtyInCart > 0 && styles.gridCardSelected]}
+                style={[
+                  styles.gridCard,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                  qtyInCart > 0 && { borderColor: colors.accent, backgroundColor: isDark ? 'rgba(59, 130, 246, 0.15)' : colors.primaryTint, borderWidth: 1.5 },
+                ]}
                 onPress={() => addToCart(item.id)}
                 accessibilityLabel={`Add ${displayName}`}
               >
                 {qtyInCart > 0 && (
-                  <View style={styles.cartBadge}>
+                  <View style={[styles.cartBadge, { backgroundColor: colors.accent }]}>
                     <Text style={styles.cartBadgeText}>{qtyInCart}</Text>
                   </View>
                 )}
                 <View style={[styles.productAvatar, { backgroundColor: theme.bg, borderColor: theme.border }]}>
                   <Text style={[styles.avatarText, { color: theme.text }]}>{initial}</Text>
                 </View>
-                <Text style={styles.gridProductName} numberOfLines={2}>{displayName}</Text>
-                <Text style={styles.gridProductPrice}>{money(item.price_cents)}</Text>
+                <Text style={[styles.gridProductName, { color: colors.text }]} numberOfLines={2}>{displayName}</Text>
+                <Text style={[styles.gridProductPrice, { color: colors.accent }]}>{money(item.price_cents)}</Text>
                 <View style={styles.gridStockRow}>
                   {item.track_stock ? (
-                    <Text style={[styles.gridStockText, onHand <= item.low_stock_threshold_milli / 1000 && styles.lowStockText]}>
+                    <Text style={[styles.gridStockText, { color: onHand <= item.low_stock_threshold_milli / 1000 ? (isDark ? '#FBBF24' : colors.warningDark) : colors.textMuted }]}>
                       {onHand <= 0 ? 'Out of stock' : `${onHand} ${item.unit || 'in stock'}`}
                     </Text>
                   ) : (
-                    <Text style={styles.gridStockText}>In stock</Text>
+                    <Text style={[styles.gridStockText, { color: colors.textMuted }]}>In stock</Text>
                   )}
                 </View>
               </TouchableOpacity>
@@ -543,27 +648,31 @@ export default function PosScreen() {
           return (
             <TouchableOpacity
               activeOpacity={0.7}
-              style={[styles.listCard, qtyInCart > 0 && styles.listCardSelected]}
+              style={[
+                styles.listCard,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+                qtyInCart > 0 && { borderColor: colors.accent, backgroundColor: isDark ? 'rgba(59, 130, 246, 0.15)' : colors.primaryTint },
+              ]}
               onPress={() => addToCart(item.id)}
             >
               <View style={[styles.listAvatar, { backgroundColor: theme.bg, borderColor: theme.border }]}>
                 <Text style={[styles.avatarText, { color: theme.text }]}>{initial}</Text>
               </View>
               <View style={styles.listDetails}>
-                <Text style={styles.listProductName}>{displayName}</Text>
-                <Text style={styles.listProductMeta}>
+                <Text style={[styles.listProductName, { color: colors.text }]}>{displayName}</Text>
+                <Text style={[styles.listProductMeta, { color: colors.textSecondary }]}>
                   {item.sku ? `SKU: ${item.sku} · ` : ''}
                   {item.track_stock ? `${onHand} in stock` : 'Active'}
                 </Text>
               </View>
               <View style={styles.listPriceCol}>
-                <Text style={styles.listProductPrice}>{money(item.price_cents)}</Text>
+                <Text style={[styles.listProductPrice, { color: colors.accent }]}>{money(item.price_cents)}</Text>
                 {qtyInCart > 0 ? (
-                  <View style={styles.listQtyPill}>
+                  <View style={[styles.listQtyPill, { backgroundColor: colors.accent }]}>
                     <Text style={styles.listQtyText}>{qtyInCart} in cart</Text>
                   </View>
                 ) : (
-                  <View style={styles.addBtnPill}>
+                  <View style={[styles.addBtnPill, { backgroundColor: colors.backgroundSecondary }]}>
                     <Ionicons name="add" size={16} color={colors.accent} />
                   </View>
                 )}
@@ -578,15 +687,22 @@ export default function PosScreen() {
         <View style={styles.floatingCartContainer}>
           <TouchableOpacity
             activeOpacity={0.9}
-            style={styles.floatingCartBar}
+            style={[
+              styles.floatingCartBar,
+              {
+                backgroundColor: isDark ? colors.surface : colors.primary,
+                borderColor: isDark ? colors.border : 'transparent',
+                borderWidth: isDark ? 1 : 0,
+              },
+            ]}
             onPress={openCheckout}
             accessibilityRole="button"
             accessibilityLabel={`Cart with ${itemCount} items, total ${money(finalTotalCents)}. Tap to review`}
           >
             <View style={styles.cartLeft}>
-              <View style={styles.cartIconWrapper}>
+              <View style={[styles.cartIconWrapper, { backgroundColor: colors.accent }]}>
                 <Ionicons name="cart" size={20} color={colors.white} />
-                <View style={styles.cartCountPill}>
+                <View style={[styles.cartCountPill, { backgroundColor: colors.danger }]}>
                   <Text style={styles.cartCountPillText}>{itemCount}</Text>
                 </View>
               </View>
@@ -606,11 +722,11 @@ export default function PosScreen() {
       {/* Commercial Review & Checkout Bottom Sheet */}
       <Modal visible={checkoutOpen} animationType="slide" transparent onRequestClose={() => setCheckoutOpen(false)}>
         <View style={styles.modalOverlay}>
-          <View style={styles.checkoutSheet}>
+          <View style={[styles.checkoutSheet, { backgroundColor: colors.surface }]}>
             <View style={styles.sheetHeader}>
               <View>
-                <Text style={styles.sheetTitle}>Review & Pay</Text>
-                <Text style={styles.sheetSubtitle}>{itemCount} {itemCount === 1 ? 'item' : 'items'} in order</Text>
+                <Text style={[styles.sheetTitle, { color: colors.text }]}>Review & Pay</Text>
+                <Text style={[styles.sheetSubtitle, { color: colors.textSecondary }]}>{itemCount} {itemCount === 1 ? 'item' : 'items'} in order</Text>
               </View>
               <TouchableOpacity onPress={() => setCheckoutOpen(false)} style={styles.closeBtn}>
                 <Ionicons name="close" size={22} color={colors.textSecondary} />
@@ -622,59 +738,68 @@ export default function PosScreen() {
                 const lineTotal = Math.round(product.price_cents * quantity / 1000);
                 const units = quantity / 1000;
                 return (
-                  <View key={product.id} style={styles.cartItemRow}>
+                  <View key={product.id} style={[styles.cartItemRow, { borderBottomColor: colors.border }]}>
                     <View style={styles.cartItemInfo}>
-                      <Text style={styles.cartItemName}>{getProductName(product, language)}</Text>
-                      <Text style={styles.cartItemUnitPrice}>{money(product.price_cents)} each</Text>
+                      <Text style={[styles.cartItemName, { color: colors.text }]}>{getProductName(product, language)}</Text>
+                      <Text style={[styles.cartItemUnitPrice, { color: colors.textSecondary }]}>{money(product.price_cents)} each</Text>
                     </View>
                     <View style={styles.cartItemStepper}>
-                      <TouchableOpacity style={styles.stepperBtn} onPress={() => changeQty(product.id, -1)}>
-                        <Ionicons name="remove" size={16} color={colors.primary} />
+                      <TouchableOpacity style={[styles.stepperBtn, { backgroundColor: colors.backgroundSecondary }]} onPress={() => changeQty(product.id, -1)}>
+                        <Ionicons name="remove" size={16} color={colors.text} />
                       </TouchableOpacity>
-                      <Text style={styles.stepperQty}>{units}</Text>
-                      <TouchableOpacity style={styles.stepperBtn} onPress={() => changeQty(product.id, 1)}>
-                        <Ionicons name="add" size={16} color={colors.primary} />
+                      <Text style={[styles.stepperQty, { color: colors.text }]}>{units}</Text>
+                      <TouchableOpacity style={[styles.stepperBtn, { backgroundColor: colors.backgroundSecondary }]} onPress={() => changeQty(product.id, 1)}>
+                        <Ionicons name="add" size={16} color={colors.text} />
                       </TouchableOpacity>
                     </View>
-                    <Text style={styles.cartItemTotal}>{money(lineTotal)}</Text>
+                    <Text style={[styles.cartItemTotal, { color: colors.text }]}>{money(lineTotal)}</Text>
                   </View>
                 );
               })}
 
-              {/* Order Discount Section */}
-              <View style={styles.discountContainer}>
-                <View style={styles.discountHeaderRow}>
-                  <Text style={styles.sectionLabel}>Order Discount</Text>
-                  <View style={styles.discountToggleRow}>
-                    <TouchableOpacity
-                      style={[styles.discountTypeBtn, discountType === 'fixed' && styles.discountTypeBtnActive]}
-                      onPress={() => setDiscountType('fixed')}
-                    >
-                      <Text style={[styles.discountTypeText, discountType === 'fixed' && styles.discountTypeTextActive]}>LKR</Text>
+              {/* Order Discount Trigger / Applied Card */}
+              {discountCents > 0 ? (
+                <View style={[styles.appliedDiscountCard, { backgroundColor: isDark ? 'rgba(239, 68, 68, 0.12)' : '#FEF2F2', borderColor: isDark ? '#EF4444' : '#FCA5A5' }]}>
+                  <View style={styles.appliedDiscountLeft}>
+                    <Ionicons name="pricetag" size={18} color={colors.danger} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.appliedDiscountTitle, { color: colors.danger }]}>
+                        Discount: −{money(discountCents)}
+                        {discountType === 'percent' ? ` (${discountValue}%)` : ''}
+                      </Text>
+                      <Text style={[styles.appliedDiscountSub, { color: colors.textSecondary }]}>
+                        Subtotal {money(totalCents)} → Payable {money(finalTotalCents)}
+                      </Text>
+                    </View>
+                  </View>
+                  <View style={styles.appliedDiscountActions}>
+                    <TouchableOpacity style={[styles.discountActionChip, { backgroundColor: colors.primaryTint }]} onPress={openDiscountModal}>
+                      <Text style={[styles.discountActionChipText, { color: colors.accent }]}>Edit</Text>
                     </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[styles.discountTypeBtn, discountType === 'percent' && styles.discountTypeBtnActive]}
-                      onPress={() => setDiscountType('percent')}
-                    >
-                      <Text style={[styles.discountTypeText, discountType === 'percent' && styles.discountTypeTextActive]}>%</Text>
+                    <TouchableOpacity style={[styles.discountActionChip, { backgroundColor: isDark ? '#7F1D1D' : '#FEE2E2' }]} onPress={removeDiscount}>
+                      <Ionicons name="close" size={14} color={colors.danger} />
                     </TouchableOpacity>
                   </View>
                 </View>
-                <TextInput
-                  value={discountValue}
-                  onChangeText={setDiscountValue}
-                  keyboardType="numeric"
-                  placeholder={discountType === 'percent' ? 'e.g. 10%' : 'e.g. 250.00'}
-                  placeholderTextColor={colors.textMuted}
-                  style={styles.discountInput}
-                />
-              </View>
+              ) : (
+                <TouchableOpacity
+                  style={[styles.addDiscountBtn, { backgroundColor: isDark ? 'rgba(59, 130, 246, 0.1)' : '#EFF6FF', borderColor: colors.border }]}
+                  onPress={openDiscountModal}
+                  accessibilityLabel="Add Order Discount"
+                >
+                  <View style={styles.addDiscountLeft}>
+                    <Ionicons name="pricetag-outline" size={16} color={colors.accent} />
+                    <Text style={[styles.addDiscountBtnText, { color: colors.accent }]}>+ Add Order Discount</Text>
+                  </View>
+                  <Text style={[styles.addDiscountHint, { color: colors.textSecondary }]}>LKR or %</Text>
+                </TouchableOpacity>
+              )}
 
               {/* Order Totals Card */}
-              <View style={styles.totalsCard}>
+              <View style={[styles.totalsCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                 <View style={styles.totalsRow}>
-                  <Text style={styles.totalsLabel}>Subtotal</Text>
-                  <Text style={styles.totalsValue}>{money(totalCents)}</Text>
+                  <Text style={[styles.totalsLabel, { color: colors.textSecondary }]}>Subtotal</Text>
+                  <Text style={[styles.totalsValue, { color: colors.text }]}>{money(totalCents)}</Text>
                 </View>
                 {discountCents > 0 && (
                   <View style={styles.totalsRow}>
@@ -683,8 +808,8 @@ export default function PosScreen() {
                   </View>
                 )}
                 <View style={[styles.totalsRow, styles.totalsGrandRow]}>
-                  <Text style={styles.totalsGrandLabel}>Amount Due</Text>
-                  <Text style={styles.totalsGrandValue}>{money(finalTotalCents)}</Text>
+                  <Text style={[styles.totalsGrandLabel, { color: colors.text }]}>Amount Due</Text>
+                  <Text style={[styles.totalsGrandValue, { color: colors.accent }]}>{money(finalTotalCents)}</Text>
                 </View>
               </View>
 
@@ -692,41 +817,59 @@ export default function PosScreen() {
               <View style={styles.paymentSection}>
                 <View style={styles.paymentMethodTabs}>
                   <TouchableOpacity
-                    style={[styles.payTab, paymentMethod === 'cash' && !splitTender && styles.payTabActive]}
+                    style={[
+                      styles.payTab,
+                      {
+                        backgroundColor: paymentMethod === 'cash' && !splitTender ? colors.accent : colors.surface,
+                        borderColor: paymentMethod === 'cash' && !splitTender ? colors.accent : colors.border,
+                      },
+                    ]}
                     onPress={() => { setPaymentMethod('cash'); setSplitTender(false); }}
                   >
                     <Ionicons name="cash-outline" size={18} color={paymentMethod === 'cash' && !splitTender ? colors.white : colors.text} />
-                    <Text style={[styles.payTabText, paymentMethod === 'cash' && !splitTender && styles.payTabTextActive]}>Cash</Text>
+                    <Text style={[styles.payTabText, { color: paymentMethod === 'cash' && !splitTender ? colors.white : colors.textSecondary }]}>Cash</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
-                    style={[styles.payTab, paymentMethod === 'card' && !splitTender && styles.payTabActive]}
+                    style={[
+                      styles.payTab,
+                      {
+                        backgroundColor: paymentMethod === 'card' && !splitTender ? colors.accent : colors.surface,
+                        borderColor: paymentMethod === 'card' && !splitTender ? colors.accent : colors.border,
+                      },
+                    ]}
                     onPress={() => { setPaymentMethod('card'); setSplitTender(false); }}
                   >
                     <Ionicons name="card-outline" size={18} color={paymentMethod === 'card' && !splitTender ? colors.white : colors.text} />
-                    <Text style={[styles.payTabText, paymentMethod === 'card' && !splitTender && styles.payTabTextActive]}>Card</Text>
+                    <Text style={[styles.payTabText, { color: paymentMethod === 'card' && !splitTender ? colors.white : colors.textSecondary }]}>Card</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
-                    style={[styles.payTab, splitTender && styles.payTabActive]}
+                    style={[
+                      styles.payTab,
+                      {
+                        backgroundColor: splitTender ? colors.accent : colors.surface,
+                        borderColor: splitTender ? colors.accent : colors.border,
+                      },
+                    ]}
                     onPress={() => setSplitTender(true)}
                   >
                     <Ionicons name="swap-horizontal-outline" size={18} color={splitTender ? colors.white : colors.text} />
-                    <Text style={[styles.payTabText, splitTender && styles.payTabTextActive]}>Split</Text>
+                    <Text style={[styles.payTabText, { color: splitTender ? colors.white : colors.textSecondary }]}>Split</Text>
                   </TouchableOpacity>
                 </View>
 
                 {/* Cash Tender Details & Live Calculator */}
                 {paymentMethod === 'cash' && !splitTender && (
                   <View style={styles.cashBox}>
-                    <Text style={styles.cashBoxLabel}>Cash Received</Text>
+                    <Text style={[styles.cashBoxLabel, { color: colors.textSecondary }]}>Cash Received</Text>
                     <TextInput
                       value={cashTendered}
                       onChangeText={setCashTendered}
                       keyboardType="numeric"
-                      placeholder="0.00"
+                      placeholder="Enter cash received"
                       placeholderTextColor={colors.textMuted}
-                      style={styles.cashTenderInput}
+                      style={[styles.cashTenderInput, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]}
                     />
 
                     {/* Quick Round Cash Shortcuts */}
@@ -734,10 +877,10 @@ export default function PosScreen() {
                       {cashShortcuts.map((amount) => (
                         <TouchableOpacity
                           key={amount}
-                          style={styles.shortcutBtn}
+                          style={[styles.shortcutBtn, { backgroundColor: colors.backgroundSecondary, borderColor: colors.border }]}
                           onPress={() => setCashTendered(amount.toFixed(2))}
                         >
-                          <Text style={styles.shortcutText}>
+                          <Text style={[styles.shortcutText, { color: isDark ? colors.accentLight : colors.primary }]}>
                             {amount === finalTotalCents / 100 ? 'Exact' : `${amount}`}
                           </Text>
                         </TouchableOpacity>
@@ -745,9 +888,9 @@ export default function PosScreen() {
                     </View>
 
                     {/* Prominent Live Change Card */}
-                    <View style={styles.changeBanner}>
-                      <Text style={styles.changeBannerLabel}>Change Due:</Text>
-                      <Text style={styles.changeBannerValue}>{money(liveChangeCents)}</Text>
+                    <View style={[styles.changeBanner, { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : colors.successLight }]}>
+                      <Text style={[styles.changeBannerLabel, { color: isDark ? '#34D399' : colors.successDark }]}>Change Due:</Text>
+                      <Text style={[styles.changeBannerValue, { color: isDark ? '#34D399' : colors.successDark }]}>{money(liveChangeCents)}</Text>
                     </View>
                   </View>
                 )}
@@ -755,7 +898,7 @@ export default function PosScreen() {
                 {/* Split Tender Setup */}
                 {splitTender && (
                   <View style={styles.splitBox}>
-                    <Text style={styles.splitSubLabel}>Cash Portion</Text>
+                    <Text style={[styles.splitSubLabel, { color: colors.textSecondary }]}>Cash Portion</Text>
                     <TextInput
                       value={cashTendered}
                       onChangeText={(val) => {
@@ -769,17 +912,23 @@ export default function PosScreen() {
                       keyboardType="numeric"
                       placeholder="Cash amount"
                       placeholderTextColor={colors.textMuted}
-                      style={styles.cashTenderInput}
+                      style={[styles.cashTenderInput, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text }]}
                     />
-                    <Text style={[styles.splitSubLabel, { marginTop: spacing.md }]}>Secondary Method ({secondaryMethod.toUpperCase()})</Text>
+                    <Text style={[styles.splitSubLabel, { color: colors.textSecondary, marginTop: spacing.md }]}>Secondary Method ({secondaryMethod.toUpperCase()})</Text>
                     <View style={styles.methodsRow}>
                       {(['card', 'transfer', 'other'] as const).map((m) => (
                         <TouchableOpacity
                           key={m}
-                          style={[styles.secondaryMethodBtn, secondaryMethod === m && styles.secondaryMethodBtnActive]}
+                          style={[
+                            styles.secondaryMethodBtn,
+                            {
+                              backgroundColor: secondaryMethod === m ? colors.accent : colors.surface,
+                              borderColor: secondaryMethod === m ? colors.accent : colors.border,
+                            },
+                          ]}
                           onPress={() => setSecondaryMethod(m)}
                         >
-                          <Text style={[styles.secondaryMethodText, secondaryMethod === m && styles.secondaryMethodTextActive]}>
+                          <Text style={[styles.secondaryMethodText, { color: secondaryMethod === m ? colors.white : colors.textSecondary }]}>
                             {m.toUpperCase()}
                           </Text>
                         </TouchableOpacity>
@@ -791,7 +940,7 @@ export default function PosScreen() {
                       keyboardType="numeric"
                       placeholder="Secondary amount"
                       placeholderTextColor={colors.textMuted}
-                      style={[styles.cashTenderInput, { marginTop: spacing.sm }]}
+                      style={[styles.cashTenderInput, { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text, marginTop: spacing.sm }]}
                     />
                   </View>
                 )}
@@ -810,20 +959,167 @@ export default function PosScreen() {
         </View>
       </Modal>
 
+      {/* Discount Configuration Modal Popup */}
+      <Modal visible={discountModalOpen} animationType="fade" transparent onRequestClose={() => setDiscountModalOpen(false)}>
+        <KeyboardAvoidingView style={styles.modalOverlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <View style={[styles.discountModalCard, { backgroundColor: colors.surface }]}>
+            <View style={styles.discountModalHeader}>
+              <View style={styles.discountModalTitleRow}>
+                <Ionicons name="pricetag" size={20} color={colors.accent} />
+                <Text style={[styles.discountModalTitle, { color: colors.text }]}>Apply Order Discount</Text>
+              </View>
+              <TouchableOpacity onPress={() => setDiscountModalOpen(false)} style={styles.closeBtn}>
+                <Ionicons name="close" size={20} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={[styles.discountModalSub, { color: colors.textSecondary }]}>
+              Current Subtotal: <Text style={{ fontWeight: '700', color: colors.text }}>{money(totalCents)}</Text>
+            </Text>
+
+            {/* Discount Type Selector (LKR / %) */}
+            <View style={[styles.discountModalToggleRow, { backgroundColor: colors.backgroundSecondary }]}>
+              <TouchableOpacity
+                style={[
+                  styles.discountModalToggleBtn,
+                  tempDiscountType === 'fixed' && { backgroundColor: colors.accent },
+                ]}
+                onPress={() => setTempDiscountType('fixed')}
+              >
+                <Text style={[styles.discountModalToggleText, { color: tempDiscountType === 'fixed' ? colors.white : colors.textSecondary }]}>
+                  Fixed Amount (LKR)
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.discountModalToggleBtn,
+                  tempDiscountType === 'percent' && { backgroundColor: colors.accent },
+                ]}
+                onPress={() => setTempDiscountType('percent')}
+              >
+                <Text style={[styles.discountModalToggleText, { color: tempDiscountType === 'percent' ? colors.white : colors.textSecondary }]}>
+                  Percentage (%)
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Quick Percentage Chips */}
+            {tempDiscountType === 'percent' && (
+              <View style={styles.quickPctRow}>
+                {['5', '10', '15', '20', '25', '50'].map((pct) => (
+                  <TouchableOpacity
+                    key={pct}
+                    style={[
+                      styles.quickPctChip,
+                      {
+                        backgroundColor: tempDiscountValue === pct ? colors.accent : colors.backgroundSecondary,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                    onPress={() => setTempDiscountValue(pct)}
+                  >
+                    <Text style={[styles.quickPctText, { color: tempDiscountValue === pct ? colors.white : colors.text }]}>
+                      {pct}%
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+
+            {/* Input Field */}
+            <View style={styles.discountInputWrapper}>
+              <Text style={[styles.discountInputLabel, { color: colors.textSecondary }]}>
+                {tempDiscountType === 'fixed' ? 'Discount Amount (LKR)' : 'Discount Percentage (%)'}
+              </Text>
+              <TextInput
+                value={tempDiscountValue}
+                onChangeText={setTempDiscountValue}
+                keyboardType="numeric"
+                placeholder={tempDiscountType === 'fixed' ? 'e.g. 250.00' : 'e.g. 10'}
+                placeholderTextColor={colors.textMuted}
+                autoFocus
+                style={[
+                  styles.discountModalInput,
+                  { backgroundColor: colors.background, borderColor: colors.border, color: colors.text },
+                ]}
+              />
+            </View>
+
+            {/* Live Preview of Calculation */}
+            {previewDiscountCents > 0 && (
+              <View style={[styles.discountPreviewBanner, { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : colors.successLight }]}>
+                <Text style={[styles.discountPreviewText, { color: isDark ? '#34D399' : colors.successDark }]}>
+                  Discount: −{money(previewDiscountCents)} → New Total: {money(Math.max(0, totalCents - previewDiscountCents))}
+                </Text>
+              </View>
+            )}
+
+            {/* 100% Free Bill Warning */}
+            {previewDiscountCents >= totalCents && totalCents > 0 && (
+              <View style={[styles.discountWarningBanner, { backgroundColor: isDark ? 'rgba(239, 68, 68, 0.15)' : '#FEE2E2' }]}>
+                <Ionicons name="warning" size={16} color={colors.danger} />
+                <Text style={[styles.discountWarningText, { color: colors.danger }]}>
+                  Notice: This makes the bill completely FREE (LKR 0.00).
+                </Text>
+              </View>
+            )}
+
+            {/* Actions */}
+            <View style={styles.discountModalActions}>
+              {discountValue ? (
+                <Button
+                  title="Remove"
+                  variant="outline"
+                  onPress={() => {
+                    removeDiscount();
+                    setDiscountModalOpen(false);
+                  }}
+                  style={{ flex: 1 }}
+                />
+              ) : (
+                <Button
+                  title="Cancel"
+                  variant="outline"
+                  onPress={() => setDiscountModalOpen(false)}
+                  style={{ flex: 1 }}
+                />
+              )}
+              <Button
+                title="Apply Discount"
+                onPress={handleApplyDiscount}
+                style={{ flex: 1.5 }}
+              />
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
       {/* Post-Sale Celebration & Receipt Modal */}
       <Modal visible={successModalOpen} transparent animationType="fade" onRequestClose={() => setSuccessModalOpen(false)}>
         <View style={styles.modalOverlay}>
-          <View style={styles.successCard}>
+          <View style={[styles.successCard, { backgroundColor: colors.surface }]}>
             <View style={styles.successIconBubble}>
               <Ionicons name="checkmark-circle" size={54} color={colors.success} />
             </View>
-            <Text style={styles.successTitle}>Payment Successful!</Text>
-            <Text style={styles.successInvoice}>{completedSale?.invoice}</Text>
+            <Text style={[styles.successTitle, { color: colors.text }]}>Payment Successful!</Text>
+            <Text style={[styles.successInvoice, { color: colors.textSecondary }]}>{completedSale?.invoice}</Text>
 
-            <View style={styles.successAmountsCard}>
+            <View style={[styles.successAmountsCard, { backgroundColor: colors.backgroundSecondary, borderColor: colors.border }]}>
+              {Boolean(completedSale?.discount && completedSale.discount > 0) && (
+                <>
+                  <View style={styles.successRow}>
+                    <Text style={[styles.successLabel, { color: colors.textSecondary }]}>Subtotal</Text>
+                    <Text style={[styles.successValue, { color: colors.text }]}>{money(completedSale.subtotal)}</Text>
+                  </View>
+                  <View style={styles.successRow}>
+                    <Text style={[styles.successLabel, { color: colors.danger }]}>Discount</Text>
+                    <Text style={[styles.successValue, { color: colors.danger }]}>−{money(completedSale.discount)}</Text>
+                  </View>
+                </>
+              )}
               <View style={styles.successRow}>
-                <Text style={styles.successLabel}>Total Charged</Text>
-                <Text style={styles.successValue}>{money(completedSale?.total ?? 0)}</Text>
+                <Text style={[styles.successLabel, { color: colors.textSecondary }]}>Total Charged</Text>
+                <Text style={[styles.successValue, { color: colors.accent }]}>{money(completedSale?.total ?? 0)}</Text>
               </View>
               {completedSale && completedSale.change > 0 && (
                 <View style={[styles.successRow, styles.changeHighlight]}>
@@ -848,9 +1144,9 @@ export default function PosScreen() {
                   {isPrintingBle ? 'Printing…' : 'Print via Bluetooth (BLE)'}
                 </Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.previewThermalBtn} onPress={previewThermal}>
-                <Ionicons name="print-outline" size={18} color={colors.primary} style={{ marginRight: 6 }} />
-                <Text style={styles.previewThermalText}>Thermal Preview</Text>
+              <TouchableOpacity style={[styles.previewThermalBtn, { backgroundColor: colors.backgroundSecondary, borderColor: colors.border }]} onPress={previewThermal}>
+                <Ionicons name="print-outline" size={18} color={isDark ? colors.accentLight : colors.primary} style={{ marginRight: 6 }} />
+                <Text style={[styles.previewThermalText, { color: isDark ? colors.accentLight : colors.primary }]}>Thermal Preview</Text>
               </TouchableOpacity>
               <Button
                 title="New Sale"
@@ -866,9 +1162,9 @@ export default function PosScreen() {
       {/* Thermal Preview Sheet */}
       <Modal visible={thermalPreviewOpen} animationType="slide" transparent onRequestClose={() => setThermalPreviewOpen(false)}>
         <View style={styles.modalOverlay}>
-          <View style={styles.thermalCard}>
+          <View style={[styles.thermalCard, { backgroundColor: colors.surface }]}>
             <View style={styles.sheetHeader}>
-              <Text style={styles.sheetTitle}>Thermal Receipt (58mm)</Text>
+              <Text style={[styles.sheetTitle, { color: colors.text }]}>Thermal Receipt (58mm)</Text>
               <TouchableOpacity onPress={() => setThermalPreviewOpen(false)} style={styles.closeBtn}>
                 <Ionicons name="close" size={22} color={colors.textSecondary} />
               </TouchableOpacity>
@@ -1181,38 +1477,169 @@ const styles = StyleSheet.create({
   cartItemTotal: { fontSize: 14, fontWeight: '800', color: colors.text, minWidth: 70, textAlign: 'right' },
 
   // Discount Section
-  discountContainer: {
-    marginVertical: spacing.sm,
-    padding: spacing.md,
-    backgroundColor: colors.backgroundSecondary,
+  addDiscountBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    paddingHorizontal: spacing.md,
     borderRadius: 12,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    marginVertical: spacing.sm,
   },
-  discountHeaderRow: {
+  addDiscountLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  addDiscountBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  addDiscountHint: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  appliedDiscountCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: spacing.md,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginVertical: spacing.sm,
+  },
+  appliedDiscountLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+  },
+  appliedDiscountTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  appliedDiscountSub: {
+    fontSize: 11,
+    fontWeight: '500',
+    marginTop: 2,
+  },
+  appliedDiscountActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  discountActionChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  discountActionChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+
+  // Discount Modal Styles
+  discountModalCard: {
+    width: '100%',
+    maxWidth: 420,
+    borderRadius: 20,
+    padding: spacing.xl,
+    gap: spacing.md,
+    alignSelf: 'center',
+    marginHorizontal: spacing.lg,
+  },
+  discountModalHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 6,
   },
-  sectionLabel: { fontSize: 13, fontWeight: '700', color: colors.textSecondary },
-  discountToggleRow: { flexDirection: 'row', gap: 4 },
-  discountTypeBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 6,
-    backgroundColor: colors.surface,
+  discountModalTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
-  discountTypeBtnActive: { backgroundColor: colors.accent },
-  discountTypeText: { fontSize: 11, fontWeight: '700', color: colors.textSecondary },
-  discountTypeTextActive: { color: colors.white },
-  discountInput: {
-    height: 40,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
+  discountModalTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  discountModalSub: {
+    fontSize: 13,
+  },
+  discountModalToggleRow: {
+    flexDirection: 'row',
+    padding: 4,
+    borderRadius: 10,
+    gap: 4,
+  },
+  discountModalToggleBtn: {
+    flex: 1,
+    paddingVertical: 8,
     borderRadius: 8,
+    alignItems: 'center',
+  },
+  discountModalToggleText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  quickPctRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  quickPctChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  quickPctText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  discountInputWrapper: {
+    gap: 6,
+  },
+  discountInputLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  discountModalInput: {
+    height: 48,
+    borderWidth: 1,
+    borderRadius: 10,
     paddingHorizontal: spacing.md,
-    fontSize: 14,
-    color: colors.text,
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  discountPreviewBanner: {
+    padding: spacing.sm,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  discountPreviewText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  discountWarningBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    padding: spacing.sm,
+    borderRadius: 8,
+  },
+  discountWarningText: {
+    fontSize: 11,
+    fontWeight: '600',
+    flex: 1,
+  },
+  discountModalActions: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    marginTop: spacing.xs,
   },
 
   // Totals Card

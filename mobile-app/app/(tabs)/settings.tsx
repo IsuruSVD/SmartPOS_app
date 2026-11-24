@@ -4,7 +4,6 @@ import {
   Text,
   ScrollView,
   StyleSheet,
-  SafeAreaView,
   TouchableOpacity,
   Modal,
   TextInput,
@@ -12,6 +11,7 @@ import {
   Share,
   Platform,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from 'expo-router';
 import { useDb } from '../_layout';
 import { colors, spacing } from '../../src/ui/theme';
@@ -346,7 +346,7 @@ export default function SettingsScreen() {
   const taxPct = (parseInt(taxRateBps, 10) / 100).toFixed(2);
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
+    <SafeAreaView edges={['top']} style={[styles.safeArea, { backgroundColor: colors.background }]}>
       <Header
         title={t('settings_title')}
         subtitle="Configuration & Operations"
@@ -647,45 +647,50 @@ export default function SettingsScreen() {
       {/* Profile Edit Modal */}
       <Modal visible={profileModalVisible} animationType="slide" transparent>
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Business Profile</Text>
-            <Text style={styles.modalSub}>Appears on itemized receipts and reports</Text>
+          <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
+            <Text style={[styles.modalTitle, { color: colors.text }]}>Business Profile</Text>
+            <Text style={[styles.modalSub, { color: colors.textSecondary }]}>Appears on itemized receipts and reports</Text>
             <ScrollView style={styles.modalForm}>
-              <Text style={styles.inputLabel}>Store Name</Text>
+              <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>Store Name</Text>
               <TextInput
-                style={styles.input}
+                style={[styles.input, { backgroundColor: colors.background, borderColor: colors.border, color: colors.text }]}
                 value={editStoreName}
                 onChangeText={setEditStoreName}
                 placeholder="Store Name"
+                placeholderTextColor={colors.textMuted}
               />
-              <Text style={styles.inputLabel}>Phone Number</Text>
+              <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>Phone Number</Text>
               <TextInput
-                style={styles.input}
+                style={[styles.input, { backgroundColor: colors.background, borderColor: colors.border, color: colors.text }]}
                 value={editStorePhone}
                 onChangeText={setEditStorePhone}
                 placeholder="e.g. +94 77 123 4567"
+                placeholderTextColor={colors.textMuted}
                 keyboardType="phone-pad"
               />
-              <Text style={styles.inputLabel}>Address / Location</Text>
+              <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>Address / Location</Text>
               <TextInput
-                style={styles.input}
+                style={[styles.input, { backgroundColor: colors.background, borderColor: colors.border, color: colors.text }]}
                 value={editStoreAddress}
                 onChangeText={setEditStoreAddress}
                 placeholder="e.g. 123 Main St, Colombo"
+                placeholderTextColor={colors.textMuted}
               />
-              <Text style={styles.inputLabel}>Tax / Business Reg No</Text>
+              <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>Tax / Business Reg No</Text>
               <TextInput
-                style={styles.input}
+                style={[styles.input, { backgroundColor: colors.background, borderColor: colors.border, color: colors.text }]}
                 value={editTaxId}
                 onChangeText={setEditTaxId}
                 placeholder="e.g. VAT-123456"
+                placeholderTextColor={colors.textMuted}
               />
-              <Text style={styles.inputLabel}>Receipt Footer Message</Text>
+              <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>Receipt Footer Message</Text>
               <TextInput
-                style={styles.input}
+                style={[styles.input, { backgroundColor: colors.background, borderColor: colors.border, color: colors.text }]}
                 value={editReceiptFooter}
                 onChangeText={setEditReceiptFooter}
                 placeholder="Thank you for shopping with us!"
+                placeholderTextColor={colors.textMuted}
               />
             </ScrollView>
             <View style={styles.modalActions}>
@@ -699,14 +704,15 @@ export default function SettingsScreen() {
       {/* Tax Rate Modal */}
       <Modal visible={taxModalVisible} animationType="fade" transparent>
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Tax / VAT Settings</Text>
-            <Text style={styles.modalSub}>Enter basis points (e.g. 1500 = 15.00%, 0 = exempt)</Text>
+          <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
+            <Text style={[styles.modalTitle, { color: colors.text }]}>Tax / VAT Settings</Text>
+            <Text style={[styles.modalSub, { color: colors.textSecondary }]}>Enter basis points (e.g. 1500 = 15.00%, 0 = exempt)</Text>
             <TextInput
-              style={[styles.input, { marginTop: spacing.md }]}
+              style={[styles.input, { marginTop: spacing.md, backgroundColor: colors.background, borderColor: colors.border, color: colors.text }]}
               value={editTaxRateBps}
               onChangeText={setEditTaxRateBps}
               placeholder="0"
+              placeholderTextColor={colors.textMuted}
               keyboardType="numeric"
             />
             <View style={[styles.modalActions, { marginTop: spacing.lg }]}>
@@ -720,14 +726,15 @@ export default function SettingsScreen() {
       {/* Manager PIN Modal */}
       <Modal visible={pinModalVisible} animationType="fade" transparent onRequestClose={() => setPinModalVisible(false)}>
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Manager Security PIN</Text>
-            <Text style={styles.modalSub}>Enter a 4-digit PIN to protect refunds and managerial operations. Leave blank to disable.</Text>
+          <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
+            <Text style={[styles.modalTitle, { color: colors.text }]}>Manager Security PIN</Text>
+            <Text style={[styles.modalSub, { color: colors.textSecondary }]}>Enter a 4-digit PIN to protect refunds and managerial operations. Leave blank to disable.</Text>
             <TextInput
-              style={[styles.input, { marginTop: spacing.md, textAlign: 'center', fontSize: 24, letterSpacing: 8 }]}
+              style={[styles.input, { marginTop: spacing.md, textAlign: 'center', fontSize: 24, letterSpacing: 8, backgroundColor: colors.background, borderColor: colors.border, color: colors.text }]}
               value={editPin}
               onChangeText={setEditPin}
               placeholder="••••"
+              placeholderTextColor={colors.textMuted}
               keyboardType="number-pad"
               maxLength={6}
               secureTextEntry
@@ -742,23 +749,37 @@ export default function SettingsScreen() {
 
       {/* Reports & Z-Report Modal */}
       <Modal visible={reportsModalVisible} animationType="slide">
-        <SafeAreaView style={styles.safeArea}>
+        <SafeAreaView edges={['top']} style={[styles.safeArea, { backgroundColor: colors.background }]}>
           <Header
             title="Sales & Profit Reports"
             subtitle="Financial Performance & Z-Report"
           />
           <View style={styles.reportTabs}>
-            {(['today', 'week', 'month'] as const).map((p) => (
-              <TouchableOpacity
-                key={p}
-                style={[styles.reportTab, reportPeriod === p && styles.reportTabActive]}
-                onPress={() => { setReportPeriod(p); loadReport(p); }}
-              >
-                <Text style={[styles.reportTabText, reportPeriod === p && styles.reportTabTextActive]}>
-                  {p === 'today' ? 'Today' : p === 'week' ? 'Last 7 Days' : 'Last 30 Days'}
-                </Text>
-              </TouchableOpacity>
-            ))}
+            {(['today', 'week', 'month'] as const).map((p) => {
+              const isActive = reportPeriod === p;
+              return (
+                <TouchableOpacity
+                  key={p}
+                  style={[
+                    styles.reportTab,
+                    {
+                      backgroundColor: isActive ? colors.accent : colors.surface,
+                      borderColor: isActive ? colors.accent : colors.border,
+                    },
+                  ]}
+                  onPress={() => { setReportPeriod(p); loadReport(p); }}
+                >
+                  <Text
+                    style={[
+                      styles.reportTabText,
+                      { color: isActive ? colors.white : colors.textSecondary },
+                    ]}
+                  >
+                    {p === 'today' ? 'Today' : p === 'week' ? 'Last 7 Days' : 'Last 30 Days'}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
           </View>
 
           <ScrollView contentContainerStyle={styles.reportScroll}>
@@ -766,39 +787,39 @@ export default function SettingsScreen() {
               <>
                 <View style={styles.reportGrid}>
                   <Card style={styles.reportCard}>
-                    <Text style={styles.reportCardLabel}>Net Sales</Text>
-                    <Text style={styles.reportCardVal}>{money(reportData.net_sales_cents)}</Text>
-                    <Text style={styles.reportCardSub}>After refunds deducted</Text>
+                    <Text style={[styles.reportCardLabel, { color: colors.textSecondary }]}>Net Sales</Text>
+                    <Text style={[styles.reportCardVal, { color: colors.text }]}>{money(reportData.net_sales_cents)}</Text>
+                    <Text style={[styles.reportCardSub, { color: colors.textMuted }]}>After refunds deducted</Text>
                   </Card>
                   <Card style={styles.reportCard}>
-                    <Text style={styles.reportCardLabel}>Est. Gross Profit</Text>
-                    <Text style={styles.reportCardVal}>{money(reportData.gross_profit_cents)}</Text>
-                    <Text style={styles.reportCardSub}>{reportData.profit_margin_pct}% margin</Text>
+                    <Text style={[styles.reportCardLabel, { color: colors.textSecondary }]}>Est. Gross Profit</Text>
+                    <Text style={[styles.reportCardVal, { color: colors.text }]}>{money(reportData.gross_profit_cents)}</Text>
+                    <Text style={[styles.reportCardSub, { color: colors.textMuted }]}>{reportData.profit_margin_pct}% margin</Text>
                   </Card>
                   <Card style={styles.reportCard}>
-                    <Text style={styles.reportCardLabel}>Transactions</Text>
-                    <Text style={styles.reportCardVal}>{reportData.transaction_count}</Text>
-                    <Text style={styles.reportCardSub}>{reportData.completed_sales_count} sales · {reportData.refunds_count} refunds</Text>
+                    <Text style={[styles.reportCardLabel, { color: colors.textSecondary }]}>Transactions</Text>
+                    <Text style={[styles.reportCardVal, { color: colors.text }]}>{reportData.transaction_count}</Text>
+                    <Text style={[styles.reportCardSub, { color: colors.textMuted }]}>{reportData.completed_sales_count} sales · {reportData.refunds_count} refunds</Text>
                   </Card>
                   <Card style={styles.reportCard}>
-                    <Text style={styles.reportCardLabel}>Cost of Goods (COGS)</Text>
-                    <Text style={styles.reportCardVal}>{money(reportData.cogs_cents)}</Text>
-                    <Text style={styles.reportCardSub}>Product cost snapshot</Text>
+                    <Text style={[styles.reportCardLabel, { color: colors.textSecondary }]}>Cost of Goods (COGS)</Text>
+                    <Text style={[styles.reportCardVal, { color: colors.text }]}>{money(reportData.cogs_cents)}</Text>
+                    <Text style={[styles.reportCardSub, { color: colors.textMuted }]}>Product cost snapshot</Text>
                   </Card>
                 </View>
 
                 {/* Tender Breakdown */}
-                <Text style={styles.reportSectionHeader}>Payment Breakdown</Text>
+                <Text style={[styles.reportSectionHeader, { color: colors.textSecondary }]}>Payment Breakdown</Text>
                 <Card style={styles.card}>
                   {reportData.payments.length === 0 ? (
-                    <Text style={styles.itemSub}>No payments recorded in this period</Text>
+                    <Text style={[styles.itemSub, { color: colors.textSecondary }]}>No payments recorded in this period</Text>
                   ) : (
                     reportData.payments.map((p, idx) => (
                       <React.Fragment key={p.method}>
-                        {idx > 0 && <View style={styles.divider} />}
+                        {idx > 0 && <View style={[styles.divider, { backgroundColor: colors.border }]} />}
                         <View style={styles.row}>
-                          <Text style={[styles.itemTitle, { textTransform: 'capitalize' }]}>{p.method}</Text>
-                          <Text style={styles.itemTitle}>{money(p.total_cents)} ({p.count})</Text>
+                          <Text style={[styles.itemTitle, { color: colors.text, textTransform: 'capitalize' }]}>{p.method}</Text>
+                          <Text style={[styles.itemTitle, { color: colors.text }]}>{money(p.total_cents)} ({p.count})</Text>
                         </View>
                       </React.Fragment>
                     ))
@@ -808,17 +829,17 @@ export default function SettingsScreen() {
                 {/* Top Products */}
                 {reportData.top_products.length > 0 && (
                   <>
-                    <Text style={styles.reportSectionHeader}>Top Selling Products</Text>
+                    <Text style={[styles.reportSectionHeader, { color: colors.textSecondary }]}>Top Selling Products</Text>
                     <Card style={styles.card}>
                       {reportData.top_products.map((prod, idx) => (
                         <React.Fragment key={prod.product_id}>
-                          {idx > 0 && <View style={styles.divider} />}
+                          {idx > 0 && <View style={[styles.divider, { backgroundColor: colors.border }]} />}
                           <View style={styles.row}>
                             <View style={styles.infoCol}>
-                              <Text style={styles.itemTitle}>{prod.product_name}</Text>
-                              <Text style={styles.itemSub}>Qty: {(prod.quantity_milli / 1000).toFixed(1)} units</Text>
+                              <Text style={[styles.itemTitle, { color: colors.text }]}>{prod.product_name}</Text>
+                              <Text style={[styles.itemSub, { color: colors.textSecondary }]}>Qty: {(prod.quantity_milli / 1000).toFixed(1)} units</Text>
                             </View>
-                            <Text style={styles.itemTitle}>{money(prod.revenue_cents)}</Text>
+                            <Text style={[styles.itemTitle, { color: colors.accent }]}>{money(prod.revenue_cents)}</Text>
                           </View>
                         </React.Fragment>
                       ))}
@@ -848,11 +869,11 @@ export default function SettingsScreen() {
       {/* Disaster Recovery / Restore Modal */}
       <Modal visible={restoreModalVisible} animationType="slide" transparent onRequestClose={() => setRestoreModalVisible(false)}>
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { maxHeight: '92%', width: '92%', maxWidth: 500 }]}>
+          <View style={[styles.modalContent, { maxHeight: '92%', width: '92%', maxWidth: 500, backgroundColor: colors.surface }]}>
             <View style={styles.modalHeader}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <Ionicons name="shield-checkmark-outline" size={22} color={colors.accent} />
-                <Text style={styles.modalTitle}>Database Disaster Recovery</Text>
+                <Text style={[styles.modalTitle, { color: colors.text }]}>Database Disaster Recovery</Text>
               </View>
               <TouchableOpacity onPress={() => setRestoreModalVisible(false)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
                 <Ionicons name="close" size={22} color={colors.textSecondary} />
@@ -860,16 +881,16 @@ export default function SettingsScreen() {
             </View>
 
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: spacing.md }}>
-              <View style={styles.warningBox}>
-                <Ionicons name="warning-outline" size={18} color="#D97706" />
-                <Text style={styles.warningBoxText}>
+              <View style={[styles.warningBox, isDark && { backgroundColor: 'rgba(245, 158, 11, 0.15)' }]}>
+                <Ionicons name="warning-outline" size={18} color={isDark ? '#FBBF24' : '#D97706'} />
+                <Text style={[styles.warningBoxText, { color: isDark ? '#FBBF24' : '#B45309' }]}>
                   Restoring replaces current local database records with the imported snapshot. Operations are wrapped in an atomic SQLite transaction.
                 </Text>
               </View>
 
-              <Text style={styles.inputLabel}>Backup JSON Payload</Text>
+              <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>Backup JSON Payload</Text>
               <TextInput
-                style={styles.restoreTextArea}
+                style={[styles.restoreTextArea, { backgroundColor: colors.background, borderColor: colors.border, color: colors.text }]}
                 multiline
                 numberOfLines={8}
                 value={restoreJsonInput}
@@ -925,15 +946,15 @@ export default function SettingsScreen() {
 
                   {restoreValidation.valid ? (
                     <View style={styles.statsGrid}>
-                      <Text style={styles.statLine}>• Format Version: <Text style={{ fontWeight: '700' }}>{restoreValidation.version}</Text></Text>
-                      <Text style={styles.statLine}>• Products: <Text style={{ fontWeight: '700' }}>{restoreValidation.counts?.products}</Text></Text>
-                      <Text style={styles.statLine}>• Categories: <Text style={{ fontWeight: '700' }}>{restoreValidation.counts?.categories}</Text></Text>
-                      <Text style={styles.statLine}>• Sales Records: <Text style={{ fontWeight: '700' }}>{restoreValidation.counts?.sales}</Text></Text>
-                      <Text style={styles.statLine}>• Stock Ledger: <Text style={{ fontWeight: '700' }}>{restoreValidation.counts?.stock_movements}</Text></Text>
-                      <Text style={styles.statLine}>• Payments: <Text style={{ fontWeight: '700' }}>{restoreValidation.counts?.payments}</Text></Text>
+                      <Text style={[styles.statLine, { color: colors.text }]}>• Format Version: <Text style={{ fontWeight: '700' }}>{restoreValidation.version}</Text></Text>
+                      <Text style={[styles.statLine, { color: colors.text }]}>• Products: <Text style={{ fontWeight: '700' }}>{restoreValidation.counts?.products}</Text></Text>
+                      <Text style={[styles.statLine, { color: colors.text }]}>• Categories: <Text style={{ fontWeight: '700' }}>{restoreValidation.counts?.categories}</Text></Text>
+                      <Text style={[styles.statLine, { color: colors.text }]}>• Sales Records: <Text style={{ fontWeight: '700' }}>{restoreValidation.counts?.sales}</Text></Text>
+                      <Text style={[styles.statLine, { color: colors.text }]}>• Stock Ledger: <Text style={{ fontWeight: '700' }}>{restoreValidation.counts?.stock_movements}</Text></Text>
+                      <Text style={[styles.statLine, { color: colors.text }]}>• Payments: <Text style={{ fontWeight: '700' }}>{restoreValidation.counts?.payments}</Text></Text>
                     </View>
                   ) : (
-                    <Text style={styles.statErrorText}>{restoreValidation.error}</Text>
+                    <Text style={[styles.statErrorText, { color: colors.danger }]}>{restoreValidation.error}</Text>
                   )}
                 </View>
               )}
