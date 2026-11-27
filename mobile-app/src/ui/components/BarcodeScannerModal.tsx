@@ -291,7 +291,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
           <View style={[styles.viewfinderContainer, feedback.type === 'success' && styles.viewfinderSuccess]}>
             {Platform.OS !== 'web' && permission?.granted ? (
               <CameraView
-                style={StyleSheet.absoluteFillObject}
+                style={StyleSheet.absoluteFill}
                 facing="back"
                 enableTorch={torchEnabled}
                 barcodeScannerSettings={{

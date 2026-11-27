@@ -1109,11 +1109,11 @@ export default function PosScreen() {
                 <>
                   <View style={styles.successRow}>
                     <Text style={[styles.successLabel, { color: colors.textSecondary }]}>Subtotal</Text>
-                    <Text style={[styles.successValue, { color: colors.text }]}>{money(completedSale.subtotal)}</Text>
+                    <Text style={[styles.successValue, { color: colors.text }]}>{money(completedSale?.subtotal ?? 0)}</Text>
                   </View>
                   <View style={styles.successRow}>
                     <Text style={[styles.successLabel, { color: colors.danger }]}>Discount</Text>
-                    <Text style={[styles.successValue, { color: colors.danger }]}>−{money(completedSale.discount)}</Text>
+                    <Text style={[styles.successValue, { color: colors.danger }]}>−{money(completedSale?.discount ?? 0)}</Text>
                   </View>
                 </>
               )}
