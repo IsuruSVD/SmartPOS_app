@@ -1,4 +1,4 @@
-﻿import { SQLiteDatabase } from 'expo-sqlite';
+import { SQLiteDatabase } from 'expo-sqlite';
 import { BaseRepository } from './BaseRepository';
 import { Product, NewProduct } from '../types';
 
@@ -113,7 +113,11 @@ export class ProductRepository extends BaseRepository {
     for (const f of fields) {
       if (f in patch) {
         sets.push(`${f} = ?`);
-        vals.push((patch as Record<string, string | number | null>)[f] ?? null);
+        if (f === 'track_stock') {
+          vals.push(patch[f] ? 1 : 0);
+        } else {
+          vals.push((patch as Record<string, string | number | null>)[f] ?? null);
+        }
       }
     }
     vals.push(id);

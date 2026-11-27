@@ -1,4 +1,4 @@
-﻿"""SQLite schema smoke checks using Python's SQLite engine.
+"""SQLite schema smoke checks using Python's SQLite engine.
 
 This executes the migration SQL and core constraints without the Expo native bridge.
 It is not a substitute for Android/iOS app lifecycle testing.
@@ -226,6 +226,23 @@ class MigrationSmokeTest(unittest.TestCase):
         row = self.db.execute("SELECT name, name_en FROM products WHERE id = 'p_legacy'").fetchone()
         self.assertEqual(row[0], "Legacy Product")
         self.assertEqual(row[1], "Legacy Product")
+
+    def test_custom_product_unit_and_low_stock_threshold(self):
+        # Insert a product with custom unit, low stock threshold, and track_stock
+        self.db.execute(
+            """INSERT INTO products (
+                id, name, unit, price_cents, cost_cents, track_stock, low_stock_threshold_milli
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            ("p_veggie", "Carrots 1kg", "kg", 35000, 25000, 1, 10000)
+        )
+        self.db.commit()
+
+        row = self.db.execute(
+            "SELECT unit, track_stock, low_stock_threshold_milli FROM products WHERE id = 'p_veggie'"
+        ).fetchone()
+        self.assertEqual(row[0], "kg")
+        self.assertEqual(row[1], 1)
+        self.assertEqual(row[2], 10000)
 
 
 if __name__ == "__main__":

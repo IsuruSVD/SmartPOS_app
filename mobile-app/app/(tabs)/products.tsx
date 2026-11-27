@@ -35,13 +35,17 @@ type Draft = {
   category_id: string;
   sku: string;
   barcode: string;
+  unit: string;
   price: string;
   cost: string;
   stock: string;
+  low_stock_threshold: string;
 };
 type MovementRow = StockMovement & { product_name: string; unit: string };
 type PurchaseRow = Purchase & { supplier_name: string | null };
 type PurchaseDraftLine = { product_id: string; quantity: string; unit_cost: string };
+
+const COMMON_UNITS = ['pcs', 'kg', 'g', 'l', 'ml', 'pkt', 'bottle'];
 
 const emptyDraft: Draft = {
   name: '',
@@ -50,9 +54,11 @@ const emptyDraft: Draft = {
   category_id: '',
   sku: '',
   barcode: '',
+  unit: 'pcs',
   price: '',
   cost: '',
   stock: '0',
+  low_stock_threshold: '5',
 };
 const moneyText = (cents: number) => `LKR ${(cents / 100).toFixed(2)}`;
 const moneyCents = (s: string) => Math.round(Number(s) * 100);
@@ -161,45 +167,119 @@ export default function ProductsScreen() {
     const primaryName = nameEn || nameSi || draft.name.trim();
     const validMoney = /^\d+(\.\d{1,2})?$/.test(draft.price) && /^\d+(\.\d{1,2})?$/.test(draft.cost);
     const validStock = /^\d+(\.\d{1,3})?$/.test(draft.stock);
-    if (!primaryName || !validMoney || (!editingProductId && !validStock) || Number(draft.price) <= 0) {
-      Alert.alert('Check product details', 'Enter at least one name (English or Sinhala), a price greater than zero, a valid cost, and stock quantity with up to 3 decimal places.');
+    const validThreshold = !draft.low_stock_threshold.trim() || /^\d+(\.\d{1,3})?$/.test(draft.low_stock_threshold.trim());
+    if (!primaryName || !validMoney || (!editingProductId && !validStock) || !validThreshold || Number(draft.price) <= 0) {
+      Alert.alert('Check product details', 'Enter at least one name (English or Sinhala), a price greater than zero, a valid cost, and valid numeric quantities (up to 3 decimal places).');
       return;
     }
-    setSaving(true);
-    try {
-      if (editingProductId) {
-        await db.products.update(editingProductId, {
-          name: primaryName,
-          name_en: nameEn || null,
-          name_si: nameSi || null,
-          category_id: draft.category_id || null,
-          sku: draft.sku.trim() || null,
-          barcode: draft.barcode.trim() || null,
-          price_cents: moneyCents(draft.price),
-          cost_cents: moneyCents(draft.cost),
-        });
-      } else {
-        await db.createProduct({
-          name: primaryName,
-          name_en: nameEn || null,
-          name_si: nameSi || null,
-          category_id: draft.category_id || null,
-          sku: draft.sku,
-          barcode: draft.barcode,
-          price_cents: moneyCents(draft.price),
-          cost_cents: moneyCents(draft.cost),
-          opening_quantity_milli: Math.round(Number(draft.stock) * 1000),
-        });
+
+    // Uniqueness pre-checks for Barcode and SKU
+    const trimmedBarcode = draft.barcode.trim();
+    if (trimmedBarcode) {
+      const existingWithBarcode = products.find(
+        (p) => p.barcode && p.barcode.trim() === trimmedBarcode && p.id !== editingProductId
+      );
+      if (existingWithBarcode) {
+        const prodName = getProductName(existingWithBarcode, language) || existingWithBarcode.name;
+        Alert.alert(
+          'Barcode in Use',
+          `This barcode is already assigned to "${prodName}". Please use a unique barcode.`
+        );
+        return;
       }
-      setDraft(emptyDraft);
-      setEditingProductId(null);
-      setFormOpen(false);
-      await load();
-    } catch (e) {
-      Alert.alert('Could not save product', e instanceof Error ? e.message : String(e));
-    } finally {
-      setSaving(false);
     }
+
+    const trimmedSku = draft.sku.trim();
+    if (trimmedSku) {
+      const existingWithSku = products.find(
+        (p) => p.sku && p.sku.trim().toLowerCase() === trimmedSku.toLowerCase() && p.id !== editingProductId
+      );
+      if (existingWithSku) {
+        Alert.alert(
+          'SKU in Use',
+          `A product with SKU "${trimmedSku}" already exists. Please use a unique SKU.`
+        );
+        return;
+      }
+    }
+
+    const thresholdTrimmed = draft.low_stock_threshold.trim();
+    const thresholdNum = thresholdTrimmed ? Number(thresholdTrimmed) : NaN;
+    const lowStockThresholdMilli = (!isNaN(thresholdNum) && thresholdNum >= 0)
+      ? Math.round(thresholdNum * 1000)
+      : 5000;
+    const productUnit = draft.unit.trim() || 'pcs';
+
+    const commitProductSave = async () => {
+      setSaving(true);
+      try {
+        if (editingProductId) {
+          await db.products.update(editingProductId, {
+            name: primaryName,
+            name_en: nameEn || null,
+            name_si: nameSi || null,
+            category_id: draft.category_id || null,
+            sku: trimmedSku || null,
+            barcode: trimmedBarcode || null,
+            unit: productUnit,
+            price_cents: moneyCents(draft.price),
+            cost_cents: moneyCents(draft.cost),
+            low_stock_threshold_milli: lowStockThresholdMilli,
+          });
+        } else {
+          await db.createProduct({
+            name: primaryName,
+            name_en: nameEn || null,
+            name_si: nameSi || null,
+            category_id: draft.category_id || null,
+            sku: trimmedSku || null,
+            barcode: trimmedBarcode || null,
+            unit: productUnit,
+            price_cents: moneyCents(draft.price),
+            cost_cents: moneyCents(draft.cost),
+            opening_quantity_milli: Math.round(Number(draft.stock) * 1000),
+            low_stock_threshold_milli: lowStockThresholdMilli,
+          });
+        }
+        setDraft(emptyDraft);
+        setEditingProductId(null);
+        setFormOpen(false);
+        await load();
+      } catch (e) {
+        const errMsg = e instanceof Error ? e.message : String(e);
+        if (errMsg.includes('UNIQUE constraint failed: products.sku')) {
+          Alert.alert('SKU in Use', `A product with this SKU already exists. Please choose a different SKU.`);
+        } else if (errMsg.includes('UNIQUE constraint failed: products.barcode')) {
+          Alert.alert('Barcode in Use', `A product with this barcode already exists. Please choose a different barcode.`);
+        } else {
+          Alert.alert('Could not save product', errMsg);
+        }
+      } finally {
+        setSaving(false);
+      }
+    };
+
+    const priceNum = Number(draft.price);
+    const costNum = Number(draft.cost);
+    if (priceNum < costNum) {
+      Alert.alert(
+        'Selling Price Lower than Cost',
+        `The selling price (LKR ${priceNum.toFixed(2)}) is lower than the unit cost (LKR ${costNum.toFixed(2)}). You will make a loss on this item. Do you want to proceed?`,
+        [
+          { text: 'Review / වෙනස් කරන්න', style: 'cancel' },
+          {
+            text: 'Proceed Anyway / ඉදිරියට යන්න',
+            style: 'destructive',
+            onPress: () => {
+              void commitProductSave();
+            },
+          },
+        ]
+      );
+      return;
+    }
+
+    await commitProductSave();
   };
 
   const editProduct = (product: Product) => {
@@ -211,9 +291,11 @@ export default function ProductsScreen() {
       category_id: product.category_id ?? '',
       sku: product.sku ?? '',
       barcode: product.barcode ?? '',
+      unit: product.unit || 'pcs',
       price: (product.price_cents / 100).toFixed(2),
       cost: (product.cost_cents / 100).toFixed(2),
       stock: '0',
+      low_stock_threshold: product.low_stock_threshold_milli != null ? String(product.low_stock_threshold_milli / 1000) : '5',
     });
     setFormOpen(true);
   };
@@ -728,6 +810,40 @@ export default function ProductsScreen() {
                 </View>
               )}
 
+              {/* Unit of Measurement Selector */}
+              <View style={styles.field}>
+                <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>Unit of Measurement</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginVertical: 4 }}>
+                  {COMMON_UNITS.map((u) => {
+                    const isSelected = (draft.unit || 'pcs') === u;
+                    return (
+                      <TouchableOpacity
+                        key={u}
+                        style={[
+                          styles.catFormChip,
+                          {
+                            backgroundColor: isSelected ? colors.accent : colors.backgroundSecondary,
+                            borderColor: isSelected ? colors.accent : colors.border,
+                          },
+                        ]}
+                        onPress={() => setDraft({ ...draft, unit: u })}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: isSelected }}
+                      >
+                        <Text
+                          style={[
+                            styles.catFormChipText,
+                            { color: isSelected ? colors.white : colors.textSecondary },
+                          ]}
+                        >
+                          {u}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+
               <Field label="SKU (optional)" value={draft.sku} onChangeText={(sku) => setDraft({ ...draft, sku })} placeholder="e.g. TEA-100" />
               <View style={styles.field}>
                 <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>Barcode (optional)</Text>
@@ -757,6 +873,13 @@ export default function ProductsScreen() {
               </View>
               <Field label="Selling price (LKR)" value={draft.price} onChangeText={(price) => setDraft({ ...draft, price })} placeholder="0.00" keyboardType="decimal-pad" />
               <Field label="Unit cost (LKR)" value={draft.cost} onChangeText={(cost) => setDraft({ ...draft, cost })} placeholder="0.00" keyboardType="decimal-pad" />
+              <Field
+                label="Low stock alert threshold"
+                value={draft.low_stock_threshold}
+                onChangeText={(threshold) => setDraft({ ...draft, low_stock_threshold: threshold })}
+                placeholder="5"
+                keyboardType="decimal-pad"
+              />
               {!editingProductId ? (
                 <Field label="Opening quantity" value={draft.stock} onChangeText={(stock) => setDraft({ ...draft, stock })} placeholder="0" keyboardType="decimal-pad" />
               ) : null}

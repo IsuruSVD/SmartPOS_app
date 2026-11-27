@@ -110,18 +110,25 @@ export class DatabaseService {
     category_id?: string | null;
     sku?: string | null;
     barcode?: string | null;
+    unit?: string;
     price_cents: number;
     cost_cents: number;
     opening_quantity_milli: number;
+    track_stock?: boolean | number;
+    low_stock_threshold_milli?: number;
   }): Promise<string> {
     const id = newId();
     const primaryName = input.name?.trim() || input.name_en?.trim() || input.name_si?.trim() || 'Product';
+    const unit = input.unit?.trim() || 'pcs';
+    const trackStock = input.track_stock !== undefined ? (input.track_stock ? 1 : 0) : 1;
+    const lowStockThresholdMilli = input.low_stock_threshold_milli !== undefined ? input.low_stock_threshold_milli : 5000;
+
     await runTransaction(this.db, async (tx) => {
       await tx.runAsync(
         `INSERT INTO products (
-          id, category_id, name, name_en, name_si, sku, barcode,
+          id, category_id, name, name_en, name_si, sku, barcode, unit,
           price_cents, cost_cents, track_stock, low_stock_threshold_milli
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 5000)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           id,
           input.category_id ?? null,
@@ -130,8 +137,11 @@ export class DatabaseService {
           input.name_si?.trim() || null,
           input.sku?.trim() || null,
           input.barcode?.trim() || null,
+          unit,
           input.price_cents,
           input.cost_cents,
+          trackStock,
+          lowStockThresholdMilli,
         ]
       );
       if (input.opening_quantity_milli > 0) {
