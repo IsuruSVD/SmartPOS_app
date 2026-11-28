@@ -475,7 +475,7 @@ export default function PosScreen() {
   return (
     <SafeAreaView edges={['top']} style={[styles.safeArea, { backgroundColor: colors.background }]}>
       <Header
-        title="POS Register"
+        title={t('nav_pos') || 'Billing'}
         subtitle="Quick Billing & Checkout"
         rightAction={
           <View style={styles.headerActions}>

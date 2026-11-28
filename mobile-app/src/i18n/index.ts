@@ -3,7 +3,7 @@ export type AppLanguage = 'en' | 'si';
 export const translations = {
   en: {
     // Navigation
-    nav_pos: 'Register',
+    nav_pos: 'Billing',
     nav_products: 'Products',
     nav_sales: 'Sales',
     nav_dashboard: 'Dashboard',
@@ -83,7 +83,7 @@ export const translations = {
 
   si: {
     // Navigation
-    nav_pos: 'ලියාපදිංචිය',
+    nav_pos: 'බිල් කිරීම',
     nav_products: 'නිෂ්පාදන',
     nav_sales: 'විකුණුම්',
     nav_dashboard: 'පාලක පුවරුව',

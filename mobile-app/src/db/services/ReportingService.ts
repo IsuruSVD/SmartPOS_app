@@ -19,6 +19,42 @@ export interface ReportSummary {
   top_products: Array<{ product_id: string; product_name: string; quantity_milli: number; revenue_cents: number }>;
 }
 
+export interface WeeklySalesAnalytics {
+  thisWeekTotalCents: number;
+  prevWeekTotalCents: number;
+  growthPct: number;
+  targetAchievementPct: number;
+  dailyTrend: Array<{
+    day: string;
+    date: string;
+    totalCents: number;
+    isToday: boolean;
+  }>;
+}
+
+export interface CategoryBreakdownItem {
+  id: string;
+  name: string;
+  color: string;
+  totalCents: number;
+  percentage: number;
+}
+
+export interface CategoryBreakdownAnalytics {
+  totalCents: number;
+  categoryCount: number;
+  categories: CategoryBreakdownItem[];
+}
+
+export interface TopProductAnalytics {
+  productId: string;
+  name: string;
+  unit: string;
+  quantityMilli: number;
+  revenueCents: number;
+  percentage: number;
+}
+
 export class ReportingService {
   constructor(private readonly db: SQLiteDatabase) {}
 
@@ -234,5 +270,170 @@ export class ReportingService {
     };
 
     return JSON.stringify(backup, null, 2);
+  }
+
+  async getWeeklySalesAnalytics(): Promise<WeeklySalesAnalytics> {
+    const now = new Date();
+    const dailyTrend: Array<{ day: string; date: string; totalCents: number; isToday: boolean }> = [];
+    let thisWeekTotalCents = 0;
+
+    // Past 7 days (index 6 down to 0)
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(now);
+      d.setDate(d.getDate() - i);
+      const start = new Date(d);
+      start.setHours(0, 0, 0, 0);
+      const end = new Date(d);
+      end.setHours(23, 59, 59, 999);
+
+      const dayStr = d.toLocaleDateString('en-US', { weekday: 'short' });
+      const dateStr = d.toISOString().slice(0, 10);
+      const isToday = i === 0;
+
+      const row = await this.db.getFirstAsync<{ day_total: number | null }>(
+        `SELECT COALESCE(SUM(total_cents), 0) AS day_total
+         FROM sales
+         WHERE status IN ('completed', 'partially_refunded', 'refunded')
+           AND NOT EXISTS (SELECT 1 FROM refunds r WHERE r.refund_sale_id = sales.id)
+           AND completed_at >= ? AND completed_at <= ?`,
+        [start.toISOString(), end.toISOString()]
+      );
+
+      const dayTotal = row?.day_total ?? 0;
+      thisWeekTotalCents += dayTotal;
+      dailyTrend.push({
+        day: dayStr,
+        date: dateStr,
+        totalCents: dayTotal,
+        isToday,
+      });
+    }
+
+    // Previous 7 days (days -13 to -7)
+    const prevStart = new Date(now);
+    prevStart.setDate(prevStart.getDate() - 13);
+    prevStart.setHours(0, 0, 0, 0);
+
+    const prevEnd = new Date(now);
+    prevEnd.setDate(prevEnd.getDate() - 7);
+    prevEnd.setHours(23, 59, 59, 999);
+
+    const prevRow = await this.db.getFirstAsync<{ prev_total: number | null }>(
+      `SELECT COALESCE(SUM(total_cents), 0) AS prev_total
+       FROM sales
+       WHERE status IN ('completed', 'partially_refunded', 'refunded')
+         AND NOT EXISTS (SELECT 1 FROM refunds r WHERE r.refund_sale_id = sales.id)
+         AND completed_at >= ? AND completed_at <= ?`,
+      [prevStart.toISOString(), prevEnd.toISOString()]
+    );
+    const prevWeekTotalCents = prevRow?.prev_total ?? 0;
+
+    let growthPct = 0;
+    if (prevWeekTotalCents > 0) {
+      growthPct = Math.round(((thisWeekTotalCents - prevWeekTotalCents) / prevWeekTotalCents) * 1000) / 10;
+    } else if (thisWeekTotalCents > 0) {
+      growthPct = 100;
+    }
+
+    const targetBenchmark = prevWeekTotalCents > 0 ? Math.max(prevWeekTotalCents, 100000) : 5000000;
+    const rawTargetPct = Math.min(100, Math.max(0, Math.round((thisWeekTotalCents / targetBenchmark) * 100)));
+    const targetAchievementPct = thisWeekTotalCents > 0 && rawTargetPct === 0 ? 10 : rawTargetPct;
+
+    return {
+      thisWeekTotalCents,
+      prevWeekTotalCents,
+      growthPct,
+      targetAchievementPct,
+      dailyTrend,
+    };
+  }
+
+  async getCategorySalesAnalytics(): Promise<CategoryBreakdownAnalytics> {
+    const rows = await this.db.getAllAsync<{
+      category_id: string | null;
+      category_name: string | null;
+      category_color: string | null;
+      total_cents: number | null;
+    }>(
+      `SELECT 
+         COALESCE(c.id, 'other') AS category_id,
+         COALESCE(c.name, 'Other') AS category_name,
+         COALESCE(c.color, '#3B82F6') AS category_color,
+         COALESCE(SUM(si.line_total_cents), 0) AS total_cents
+       FROM sale_items si
+       JOIN sales s ON s.id = si.sale_id
+       LEFT JOIN products p ON p.id = si.product_id
+       LEFT JOIN categories c ON c.id = p.category_id
+       WHERE s.status IN ('completed', 'partially_refunded', 'refunded')
+         AND NOT EXISTS (SELECT 1 FROM refunds r WHERE r.refund_sale_id = s.id)
+       GROUP BY c.id, c.name, c.color
+       ORDER BY total_cents DESC
+       LIMIT 4`
+    );
+
+    const defaultColors = ['#2563EB', '#10B981', '#8B5CF6', '#F59E0B', '#EC4899'];
+    let totalCents = 0;
+    const rawCategories = rows.map((r, idx) => {
+      const cents = r.total_cents ?? 0;
+      totalCents += cents;
+      return {
+        id: r.category_id || `cat-${idx}`,
+        name: r.category_name || 'General',
+        color: r.category_color && r.category_color.startsWith('#') ? r.category_color : defaultColors[idx % defaultColors.length],
+        totalCents: cents,
+        percentage: 0,
+      };
+    });
+
+    const categories = rawCategories.map((c) => ({
+      ...c,
+      percentage: totalCents > 0 ? Math.round((c.totalCents / totalCents) * 100) : 0,
+    }));
+
+    return {
+      totalCents,
+      categoryCount: categories.length,
+      categories,
+    };
+  }
+
+  async getTopProductsAnalytics(limit: number = 6): Promise<TopProductAnalytics[]> {
+    const rows = await this.db.getAllAsync<{
+      product_id: string;
+      product_name: string;
+      unit: string | null;
+      quantity_milli: number | null;
+      revenue_cents: number | null;
+    }>(
+      `SELECT 
+         si.product_id,
+         si.product_name,
+         COALESCE(p.unit, 'pcs') AS unit,
+         SUM(si.quantity_milli) AS quantity_milli,
+         SUM(si.line_total_cents) AS revenue_cents
+       FROM sale_items si
+       JOIN sales s ON s.id = si.sale_id
+       LEFT JOIN products p ON p.id = si.product_id
+       WHERE s.status IN ('completed', 'partially_refunded', 'refunded')
+         AND NOT EXISTS (SELECT 1 FROM refunds r WHERE r.refund_sale_id = s.id)
+       GROUP BY si.product_id, si.product_name, p.unit
+       ORDER BY revenue_cents DESC
+       LIMIT ?`,
+      [limit]
+    );
+
+    const maxRevenue = rows.length > 0 ? Math.max(...rows.map((r) => r.revenue_cents ?? 0)) : 1;
+
+    return rows.map((r) => {
+      const revenue = r.revenue_cents ?? 0;
+      return {
+        productId: r.product_id,
+        name: r.product_name,
+        unit: r.unit || 'pcs',
+        quantityMilli: r.quantity_milli ?? 0,
+        revenueCents: revenue,
+        percentage: maxRevenue > 0 ? Math.round((revenue / maxRevenue) * 100) : 0,
+      };
+    });
   }
 }

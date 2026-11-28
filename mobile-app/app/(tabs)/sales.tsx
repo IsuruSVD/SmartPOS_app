@@ -25,6 +25,12 @@ import { Header } from '../../src/ui/components/Header';
 import { EmptyState } from '../../src/ui/components/EmptyState';
 import { Button } from '../../src/ui/components/Button';
 import { formatMonospaceReceipt } from '../../src/utils/escpos';
+import { SalesAnalyticsCarousel } from '../../src/ui/components/SalesAnalyticsCarousel';
+import type {
+  WeeklySalesAnalytics,
+  CategoryBreakdownAnalytics,
+  TopProductAnalytics,
+} from '../../src/db/services/ReportingService';
 
 type SaleHistoryRow = Sale & { item_count: number; payment_methods: string };
 type Filter = 'all' | 'today' | 'cash' | 'card';
@@ -51,6 +57,11 @@ export default function SalesScreen() {
   const [refunds, setRefunds] = useState<Refund[]>([]);
   const [detailOpen, setDetailOpen] = useState(false);
 
+  // Analytics Carousel Data
+  const [weeklyAnalytics, setWeeklyAnalytics] = useState<WeeklySalesAnalytics | null>(null);
+  const [categoryAnalytics, setCategoryAnalytics] = useState<CategoryBreakdownAnalytics | null>(null);
+  const [topProducts, setTopProducts] = useState<TopProductAnalytics[]>([]);
+
   // Print Preview Modal
   const [previewOpen, setPreviewOpen] = useState(false);
   const [monospaceText, setMonospaceText] = useState('');
@@ -74,11 +85,17 @@ export default function SalesScreen() {
   const load = useCallback(async () => {
     setRefreshing(true);
     try {
-      const [hist, settings] = await Promise.all([
+      const [hist, settings, weekly, cats, topProds] = await Promise.all([
         db.sales.findHistory(),
         db.settings.getAll(),
+        db.reports.getWeeklySalesAnalytics().catch(() => null),
+        db.reports.getCategorySalesAnalytics().catch(() => null),
+        db.reports.getTopProductsAnalytics(6).catch(() => []),
       ]);
       setHistory(hist);
+      setWeeklyAnalytics(weekly);
+      setCategoryAnalytics(cats);
+      setTopProducts(topProds);
       const cfg = Object.fromEntries(settings.map((s) => [s.key, s.value]));
       setManagerPin(cfg.manager_pin || '');
       setRequireRefundPin(cfg.require_refund_pin === '1');
@@ -309,6 +326,14 @@ export default function SalesScreen() {
   return (
     <SafeAreaView edges={['top']} style={[styles.safeArea, { backgroundColor: colors.background }]}>
       <Header title={t('sales_history')} subtitle="Receipts & Invoices" />
+
+      {/* 3-Card Animated Analytics Carousel (Weekly Trend, Category Donut, Top Products) */}
+      <SalesAnalyticsCarousel
+        weekly={weeklyAnalytics}
+        categories={categoryAnalytics}
+        topProducts={topProducts}
+        loading={refreshing}
+      />
 
       <View style={styles.searchRow}>
         <View style={[styles.searchContainer, { backgroundColor: colors.surface, borderColor: colors.border }]}>
@@ -675,7 +700,7 @@ const styles = StyleSheet.create({
   filterChipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
   filterText: { fontSize: 13, fontWeight: '600', color: colors.textSecondary },
   filterTextActive: { color: colors.white, fontWeight: '700' },
-  salesList: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, gap: spacing.sm },
+  salesList: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, gap: spacing.sm, paddingBottom: 110 },
   emptyList: { flexGrow: 1 },
   saleCard: {
     backgroundColor: colors.surface,
