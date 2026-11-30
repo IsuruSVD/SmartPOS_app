@@ -19,8 +19,10 @@ export class ProductRepository extends BaseRepository {
   }
 
   async findByBarcode(barcode: string): Promise<Product | null> {
+    const trimmed = barcode.trim();
     return this.db.getFirstAsync<Product>(
-      `SELECT * FROM products WHERE barcode = ? AND deleted_at IS NULL`, [barcode]
+      `SELECT * FROM products WHERE (barcode = ? OR LOWER(barcode) = LOWER(?)) AND deleted_at IS NULL`,
+      [trimmed, trimmed]
     );
   }
 
