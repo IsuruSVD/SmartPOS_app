@@ -164,6 +164,10 @@ export class DatabaseService {
   async createCategory(name: string, color?: string): Promise<string> {
     const trimmed = name.trim();
     if (!trimmed) throw new Error('Enter a category name.');
+    const existing = await this.categories.findByName(trimmed);
+    if (existing) {
+      throw new Error(`Category "${existing.name}" already exists.`);
+    }
     const id = newId();
     await this.categories.insert({ id, name: trimmed, color: color ?? null, sort_order: 0, deleted_at: null });
     return id;
