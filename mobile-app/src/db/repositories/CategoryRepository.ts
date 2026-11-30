@@ -1,4 +1,4 @@
-﻿import { SQLiteDatabase } from 'expo-sqlite';
+import { SQLiteDatabase } from 'expo-sqlite';
 import { BaseRepository } from './BaseRepository';
 import { Category, NewCategory } from '../types';
 
@@ -14,6 +14,13 @@ export class CategoryRepository extends BaseRepository {
   async findById(id: string): Promise<Category | null> {
     return this.db.getFirstAsync<Category>(
       `SELECT * FROM categories WHERE id = ? AND deleted_at IS NULL`, [id]
+    );
+  }
+
+  async findByName(name: string): Promise<Category | null> {
+    return this.db.getFirstAsync<Category>(
+      `SELECT * FROM categories WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) AND deleted_at IS NULL`,
+      [name]
     );
   }
 
