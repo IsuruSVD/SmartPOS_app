@@ -88,12 +88,18 @@ export default function ProductsScreen() {
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [barcodeScannerOpen, setBarcodeScannerOpen] = useState(false);
   const [searchScannerOpen, setSearchScannerOpen] = useState(false);
 
   // Category modal
   const [categoryOpen, setCategoryOpen] = useState(false);
   const [newCatName, setNewCatName] = useState('');
+
+  // Quick category creation inside product form
+  const [quickCatOpen, setQuickCatOpen] = useState(false);
+  const [quickCatName, setQuickCatName] = useState('');
+  const [quickCatSaving, setQuickCatSaving] = useState(false);
 
   // Stock Adjustment
   const [adjustmentOpen, setAdjustmentOpen] = useState(false);
@@ -177,7 +183,7 @@ export default function ProductsScreen() {
     const trimmedBarcode = draft.barcode.trim();
     if (trimmedBarcode) {
       const existingWithBarcode = products.find(
-        (p) => p.barcode && p.barcode.trim() === trimmedBarcode && p.id !== editingProductId
+        (p) => p.barcode && p.barcode.trim().toLowerCase() === trimmedBarcode.toLowerCase() && p.id !== editingProductId
       );
       if (existingWithBarcode) {
         const prodName = getProductName(existingWithBarcode, language) || existingWithBarcode.name;
@@ -416,6 +422,48 @@ export default function ProductsScreen() {
     }
   };
 
+  const saveQuickCategory = async () => {
+    const name = quickCatName.trim();
+    if (!name) {
+      Alert.alert('Name required', 'Enter a category name.');
+      return;
+    }
+
+    // Check if category already exists (case-insensitive)
+    const existing = categories.find((c) => c.name.trim().toLowerCase() === name.toLowerCase());
+    if (existing) {
+      Alert.alert(
+        'Category Already Exists',
+        `Category "${existing.name}" already exists. Do you want to select it for this product?`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Select Existing',
+            onPress: () => {
+              setDraft((prev) => ({ ...prev, category_id: existing.id }));
+              setQuickCatName('');
+              setQuickCatOpen(false);
+            },
+          },
+        ]
+      );
+      return;
+    }
+
+    setQuickCatSaving(true);
+    try {
+      const newId = await db.createCategory(name);
+      await load();
+      setDraft((prev) => ({ ...prev, category_id: newId }));
+      setQuickCatName('');
+      setQuickCatOpen(false);
+    } catch (e) {
+      Alert.alert('Could not save category', e instanceof Error ? e.message : String(e));
+    } finally {
+      setQuickCatSaving(false);
+    }
+  };
+
   const receivePurchase = async () => {
     if (!purchaseLines.length) {
       Alert.alert('Delivery is empty', 'Add at least one product line before receiving.');
@@ -613,25 +661,31 @@ export default function ProductsScreen() {
             const isLow = item.track_stock && onHand <= item.low_stock_threshold_milli / 1000 && onHand > 0;
             const isOut = item.track_stock && onHand <= 0;
             const displayName = getProductName(item, language);
-            const altName = language === 'si' ? item.name_en : item.name_si;
             const initial = displayName.charAt(0).toUpperCase();
 
             return (
-              <View style={[styles.productCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={() => setSelectedProduct(item)}
+                style={[styles.productCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                accessibilityRole="button"
+                accessibilityLabel={`View details for ${displayName}`}
+              >
                 <View style={styles.productTop}>
                   <View style={[styles.productAvatarCircle, { backgroundColor: colors.primaryTint }]}>
                     <Text style={[styles.productAvatarText, { color: colors.accent }]}>{initial}</Text>
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={[styles.productName, { color: colors.text }]}>{displayName}</Text>
-                    {Boolean(altName && altName !== displayName) && (
-                      <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: 1 }}>{altName}</Text>
-                    )}
-                    {cat && <Text style={[styles.categoryBadge, { backgroundColor: colors.backgroundSecondary, color: colors.textSecondary }]}>{cat.name}</Text>}
-                    <Text style={[styles.productMeta, { color: colors.textSecondary }]}>
-                      {item.sku ? `SKU: ${item.sku} · ` : ''}
-                      Cost: {moneyText(item.cost_cents)}
+                    <Text style={[styles.productName, { color: colors.text }]} numberOfLines={1}>
+                      {displayName}
                     </Text>
+                    {cat && (
+                      <View style={{ flexDirection: 'row', marginTop: 2 }}>
+                        <Text style={[styles.categoryBadge, { backgroundColor: colors.backgroundSecondary, color: colors.textSecondary }]}>
+                          {cat.name}
+                        </Text>
+                      </View>
+                    )}
                   </View>
                   <Text style={[styles.productPrice, { color: colors.accent }]}>{moneyText(item.price_cents)}</Text>
                 </View>
@@ -672,7 +726,7 @@ export default function ProductsScreen() {
                     </TouchableOpacity>
                   </View>
                 </View>
-              </View>
+              </TouchableOpacity>
             );
           }}
         />
@@ -758,13 +812,23 @@ export default function ProductsScreen() {
           setEditingProductId(null);
         }}
       >
-        <KeyboardAvoidingView style={styles.modalShade} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <KeyboardAvoidingView
+          style={styles.modalShade}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
           <View style={[styles.modalCard, { backgroundColor: colors.surface }]}>
             <Text style={[styles.modalTitle, { color: colors.text }]}>{editingProductId ? 'Edit product' : 'Add product'}</Text>
             <Text style={[styles.modalHint, { color: colors.textSecondary }]}>
               {editingProductId ? 'Update the product details. Use Movements to change stock.' : 'Price and cost are entered in LKR. Opening stock is optional.'}
             </Text>
-            <ScrollView keyboardShouldPersistTaps="handled">
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+              automaticallyAdjustKeyboardInsets={true}
+              contentContainerStyle={{ paddingBottom: 60 }}
+              style={{ flexShrink: 1 }}
+              showsVerticalScrollIndicator={false}
+            >
               <Field
                 label="Product Name (English)"
                 value={draft.name_en}
@@ -778,37 +842,49 @@ export default function ProductsScreen() {
                 placeholder="උදා: සහල්, සීනි, කිරිපිටි"
               />
 
-              {/* Category Picker in Product Form */}
-              {categories.length > 0 && (
-                <View style={styles.field}>
+              {/* Category Picker in Product Form with Quick Add */}
+              <View style={styles.field}>
+                <View style={styles.fieldHeaderRow}>
                   <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>Category (optional)</Text>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginVertical: 4 }}>
+                  <TouchableOpacity
+                    style={[styles.quickAddCategoryBtn, { borderColor: colors.accent, backgroundColor: colors.accent + '15' }]}
+                    onPress={() => setQuickCatOpen(true)}
+                    activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel="Add new category"
+                  >
+                    <Ionicons name="add" size={15} color={colors.accent} />
+                    <Text style={[styles.quickAddCategoryBtnText, { color: colors.accent }]}>New</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginVertical: 4 }}>
+                  <TouchableOpacity
+                    style={[
+                      styles.catFormChip,
+                      { backgroundColor: !draft.category_id ? colors.accent : colors.backgroundSecondary, borderColor: !draft.category_id ? colors.accent : colors.border },
+                    ]}
+                    onPress={() => setDraft({ ...draft, category_id: '' })}
+                  >
+                    <Text style={[styles.catFormChipText, { color: !draft.category_id ? colors.white : colors.textSecondary }]}>None</Text>
+                  </TouchableOpacity>
+
+                  {categories.map((c) => (
                     <TouchableOpacity
+                      key={c.id}
                       style={[
                         styles.catFormChip,
-                        { backgroundColor: !draft.category_id ? colors.accent : colors.backgroundSecondary, borderColor: !draft.category_id ? colors.accent : colors.border },
+                        { backgroundColor: draft.category_id === c.id ? colors.accent : colors.backgroundSecondary, borderColor: draft.category_id === c.id ? colors.accent : colors.border },
                       ]}
-                      onPress={() => setDraft({ ...draft, category_id: '' })}
+                      onPress={() => setDraft({ ...draft, category_id: c.id })}
                     >
-                      <Text style={[styles.catFormChipText, { color: !draft.category_id ? colors.white : colors.textSecondary }]}>None</Text>
+                      <Text style={[styles.catFormChipText, { color: draft.category_id === c.id ? colors.white : colors.textSecondary }]}>
+                        {c.name}
+                      </Text>
                     </TouchableOpacity>
-                    {categories.map((c) => (
-                      <TouchableOpacity
-                        key={c.id}
-                        style={[
-                          styles.catFormChip,
-                          { backgroundColor: draft.category_id === c.id ? colors.accent : colors.backgroundSecondary, borderColor: draft.category_id === c.id ? colors.accent : colors.border },
-                        ]}
-                        onPress={() => setDraft({ ...draft, category_id: c.id })}
-                      >
-                        <Text style={[styles.catFormChipText, { color: draft.category_id === c.id ? colors.white : colors.textSecondary }]}>
-                          {c.name}
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
-                  </ScrollView>
-                </View>
-              )}
+                  ))}
+                </ScrollView>
+              </View>
 
               {/* Unit of Measurement Selector */}
               <View style={styles.field}>
@@ -853,13 +929,14 @@ export default function ProductsScreen() {
                     onChangeText={(barcode) => setDraft({ ...draft, barcode })}
                     placeholder="Scan or type barcode"
                     placeholderTextColor={colors.textMuted}
-                    keyboardType="number-pad"
+                    keyboardType="default"
+                    autoCapitalize="characters"
+                    autoCorrect={false}
                     style={[
                       styles.input,
                       styles.barcodeTextInput,
                       { backgroundColor: colors.background, borderColor: colors.border, color: colors.text },
                     ]}
-                    autoCapitalize="none"
                   />
                   <TouchableOpacity
                     style={[styles.barcodeScanBtn, { backgroundColor: colors.accent }]}
@@ -902,13 +979,68 @@ export default function ProductsScreen() {
                 style={styles.actionButton}
               />
             </View>
+
+            {/* Quick In-line Category Popup Overlay inside Product Form */}
+            {quickCatOpen && (
+              <View style={[StyleSheet.absoluteFill, styles.quickCatOverlay]}>
+                <View style={[styles.quickCatCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                  <View style={styles.quickCatHeaderRow}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <View style={[styles.quickCatIconBadge, { backgroundColor: colors.accent + '20' }]}>
+                        <Ionicons name="folder-outline" size={18} color={colors.accent} />
+                      </View>
+                      <Text style={[styles.quickCatTitle, { color: colors.text }]}>Add Category</Text>
+                    </View>
+                    <TouchableOpacity
+                      onPress={() => {
+                        setQuickCatOpen(false);
+                        setQuickCatName('');
+                      }}
+                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                    >
+                      <Ionicons name="close" size={22} color={colors.textSecondary} />
+                    </TouchableOpacity>
+                  </View>
+
+                  <Text style={[styles.quickCatHint, { color: colors.textSecondary }]}>
+                    Enter category name. It will be assigned to this product immediately.
+                  </Text>
+
+                  <Field
+                    label="Category Name"
+                    value={quickCatName}
+                    onChangeText={setQuickCatName}
+                    placeholder="e.g. Beverages, Bakery, Snacks"
+                  />
+
+                  <View style={styles.quickCatActionRow}>
+                    <Button
+                      title="Cancel"
+                      variant="outline"
+                      onPress={() => {
+                        setQuickCatOpen(false);
+                        setQuickCatName('');
+                      }}
+                      style={{ flex: 1 }}
+                    />
+                    <Button
+                      title={quickCatSaving ? 'Saving…' : 'Save & Select'}
+                      variant="primary"
+                      onPress={saveQuickCategory}
+                      disabled={quickCatSaving}
+                      style={{ flex: 1.3 }}
+                    />
+                  </View>
+                </View>
+              </View>
+            )}
           </View>
         </KeyboardAvoidingView>
       </Modal>
 
       {/* Category Creation Modal */}
       <Modal visible={categoryOpen} animationType="fade" transparent onRequestClose={() => setCategoryOpen(false)}>
-        <KeyboardAvoidingView style={styles.modalShade} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <KeyboardAvoidingView style={styles.modalShade} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Add Category</Text>
             <Text style={styles.modalHint}>Organize products for faster billing at the POS.</Text>
@@ -923,7 +1055,7 @@ export default function ProductsScreen() {
 
       {/* Stock Adjustment Modal */}
       <Modal visible={adjustmentOpen} animationType="slide" transparent onRequestClose={() => setAdjustmentOpen(false)}>
-        <KeyboardAvoidingView style={styles.modalShade} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <KeyboardAvoidingView style={styles.modalShade} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Adjust stock</Text>
             <Text style={styles.modalHint}>Each change is recorded in the stock movement history.</Text>
@@ -975,7 +1107,7 @@ export default function ProductsScreen() {
 
       {/* Supplier Modal */}
       <Modal visible={supplierOpen} animationType="slide" transparent onRequestClose={() => setSupplierOpen(false)}>
-        <KeyboardAvoidingView style={styles.modalShade} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <KeyboardAvoidingView style={styles.modalShade} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Add supplier</Text>
             <Field label="Supplier name" value={supplierName} onChangeText={setSupplierName} placeholder="Business name" />
@@ -991,11 +1123,18 @@ export default function ProductsScreen() {
 
       {/* Purchase Modal */}
       <Modal visible={purchaseOpen} animationType="slide" transparent onRequestClose={() => setPurchaseOpen(false)}>
-        <KeyboardAvoidingView style={styles.modalShade} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <KeyboardAvoidingView style={styles.modalShade} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Receive delivery</Text>
             <Text style={styles.modalHint}>Receiving adds to tracked stock and stores item cost snapshots.</Text>
-            <ScrollView keyboardShouldPersistTaps="handled">
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+              automaticallyAdjustKeyboardInsets={true}
+              contentContainerStyle={{ paddingBottom: 60 }}
+              style={{ flexShrink: 1 }}
+              showsVerticalScrollIndicator={false}
+            >
               <Text style={styles.fieldLabel}>Supplier (optional)</Text>
               <View style={styles.productPicker}>
                 <TouchableOpacity style={[styles.productOption, !purchaseSupplierId && styles.productOptionActive]} onPress={() => setPurchaseSupplierId(null)}>
@@ -1109,6 +1248,212 @@ export default function ProductsScreen() {
           setSearch(scannedCode);
         }}
       />
+
+      {/* Product Details Bottom Sheet Modal */}
+      <Modal
+        visible={selectedProduct !== null}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setSelectedProduct(null)}
+      >
+        <View style={styles.sheetOverlay}>
+          <TouchableOpacity
+            style={styles.sheetBackdrop}
+            activeOpacity={1}
+            onPress={() => setSelectedProduct(null)}
+          />
+          {selectedProduct && (() => {
+            const prod = selectedProduct;
+            const cat = categories.find((c) => c.id === prod.category_id);
+            const onHand = (quantities[prod.id] ?? 0) / 1000;
+            const isLow = prod.track_stock && onHand <= prod.low_stock_threshold_milli / 1000 && onHand > 0;
+            const isOut = prod.track_stock && onHand <= 0;
+            const primaryName = getProductName(prod, language);
+            const secondaryName = language === 'si' ? prod.name_en : prod.name_si;
+            const profitCents = prod.price_cents - prod.cost_cents;
+            const marginPct = prod.price_cents > 0
+              ? Math.round((profitCents / prod.price_cents) * 100)
+              : 0;
+            const initial = primaryName.charAt(0).toUpperCase();
+
+            return (
+              <View style={[styles.detailsSheetContainer, { backgroundColor: colors.surface }]}>
+                {/* Drag Handle Bar */}
+                <View style={[styles.sheetDragHandle, { backgroundColor: colors.border }]} />
+
+                {/* Sheet Header */}
+                <View style={styles.detailsHeaderRow}>
+                  <View style={[styles.detailsAvatar, { backgroundColor: colors.primaryTint }]}>
+                    <Text style={[styles.detailsAvatarText, { color: colors.accent }]}>{initial}</Text>
+                  </View>
+                  <View style={{ flex: 1, paddingRight: spacing.sm }}>
+                    <Text style={[styles.detailsTitle, { color: colors.text }]} numberOfLines={2}>
+                      {primaryName}
+                    </Text>
+                    {Boolean(secondaryName && secondaryName !== primaryName) && (
+                      <Text style={[styles.detailsSubtitle, { color: colors.textSecondary }]}>
+                        {secondaryName}
+                      </Text>
+                    )}
+                    {cat && (
+                      <View style={{ flexDirection: 'row', marginTop: 4 }}>
+                        <Text style={[styles.categoryBadge, { backgroundColor: colors.backgroundSecondary, color: colors.textSecondary }]}>
+                          {cat.name}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => setSelectedProduct(null)}
+                    style={[styles.detailsCloseBtn, { backgroundColor: colors.backgroundSecondary }]}
+                    accessibilityLabel="Close product details"
+                    accessibilityRole="button"
+                  >
+                    <Ionicons name="close" size={20} color={colors.textSecondary} />
+                  </TouchableOpacity>
+                </View>
+
+                <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.detailsScrollContent}>
+                  {/* Pricing & Profitability Card */}
+                  <View style={[styles.detailsSectionCard, { backgroundColor: colors.backgroundSecondary, borderColor: colors.border }]}>
+                    <Text style={[styles.detailsSectionTitle, { color: colors.textSecondary }]}>
+                      Pricing & Profitability
+                    </Text>
+                    <View style={styles.detailsPricingRow}>
+                      <View style={styles.pricingItem}>
+                        <Text style={[styles.pricingItemLabel, { color: colors.textSecondary }]}>Selling Price</Text>
+                        <Text style={[styles.pricingItemValue, { color: colors.accent }]}>
+                          {moneyText(prod.price_cents)}
+                        </Text>
+                      </View>
+                      <View style={[styles.pricingDivider, { backgroundColor: colors.border }]} />
+                      <View style={styles.pricingItem}>
+                        <Text style={[styles.pricingItemLabel, { color: colors.textSecondary }]}>Unit Cost</Text>
+                        <Text style={[styles.pricingItemValue, { color: colors.text }]}>
+                          {moneyText(prod.cost_cents)}
+                        </Text>
+                      </View>
+                      <View style={[styles.pricingDivider, { backgroundColor: colors.border }]} />
+                      <View style={styles.pricingItem}>
+                        <Text style={[styles.pricingItemLabel, { color: colors.textSecondary }]}>Margin / Profit</Text>
+                        <Text
+                          style={[
+                            styles.pricingItemValue,
+                            { color: profitCents >= 0 ? colors.successDark : colors.dangerDark },
+                          ]}
+                        >
+                          {marginPct}% ({profitCents >= 0 ? '+' : ''}{(profitCents / 100).toFixed(0)})
+                        </Text>
+                      </View>
+                    </View>
+                  </View>
+
+                  {/* Stock & Inventory Card */}
+                  <View style={[styles.detailsSectionCard, { backgroundColor: colors.backgroundSecondary, borderColor: colors.border }]}>
+                    <Text style={[styles.detailsSectionTitle, { color: colors.textSecondary }]}>
+                      Inventory & Stock Status
+                    </Text>
+                    <View style={styles.detailsInfoRow}>
+                      <View style={styles.detailsInfoItem}>
+                        <Ionicons name="cube-outline" size={16} color={colors.textSecondary} style={{ marginRight: 6 }} />
+                        <Text style={[styles.detailsInfoLabel, { color: colors.textSecondary }]}>Stock on Hand:</Text>
+                      </View>
+                      <View style={[
+                        styles.stockStatusBadge,
+                        isOut ? styles.stockOutBadge : isLow ? styles.stockLowBadge : styles.stockOkBadge
+                      ]}>
+                        <Text style={[
+                          styles.stockStatusText,
+                          isOut ? styles.stockOutText : isLow ? styles.stockLowText : styles.stockOkText
+                        ]}>
+                          {prod.track_stock ? (isOut ? 'Out of Stock (0)' : `${onHand} ${prod.unit}`) : 'Tracking Disabled'}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <View style={styles.detailsInfoRow}>
+                      <View style={styles.detailsInfoItem}>
+                        <Ionicons name="alert-circle-outline" size={16} color={colors.textSecondary} style={{ marginRight: 6 }} />
+                        <Text style={[styles.detailsInfoLabel, { color: colors.textSecondary }]}>Low Stock Alert:</Text>
+                      </View>
+                      <Text style={[styles.detailsInfoValue, { color: colors.text }]}>
+                        {prod.track_stock ? `Alert when ≤ ${prod.low_stock_threshold_milli / 1000} ${prod.unit}` : 'Disabled'}
+                      </Text>
+                    </View>
+
+                    <View style={styles.detailsInfoRow}>
+                      <View style={styles.detailsInfoItem}>
+                        <Ionicons name="scale-outline" size={16} color={colors.textSecondary} style={{ marginRight: 6 }} />
+                        <Text style={[styles.detailsInfoLabel, { color: colors.textSecondary }]}>Unit of Measurement:</Text>
+                      </View>
+                      <Text style={[styles.detailsInfoValue, { color: colors.text, textTransform: 'uppercase' }]}>
+                        {prod.unit}
+                      </Text>
+                    </View>
+                  </View>
+
+                  {/* Codes & Identifiers Card */}
+                  <View style={[styles.detailsSectionCard, { backgroundColor: colors.backgroundSecondary, borderColor: colors.border }]}>
+                    <Text style={[styles.detailsSectionTitle, { color: colors.textSecondary }]}>
+                      Codes & Identifiers
+                    </Text>
+                    <View style={styles.detailsInfoRow}>
+                      <View style={styles.detailsInfoItem}>
+                        <Ionicons name="barcode-outline" size={16} color={colors.textSecondary} style={{ marginRight: 6 }} />
+                        <Text style={[styles.detailsInfoLabel, { color: colors.textSecondary }]}>Barcode:</Text>
+                      </View>
+                      <Text style={[styles.detailsInfoValue, { color: prod.barcode ? colors.text : colors.textMuted }]}>
+                        {prod.barcode || 'Not assigned'}
+                      </Text>
+                    </View>
+
+                    <View style={styles.detailsInfoRow}>
+                      <View style={styles.detailsInfoItem}>
+                        <Ionicons name="pricetag-outline" size={16} color={colors.textSecondary} style={{ marginRight: 6 }} />
+                        <Text style={[styles.detailsInfoLabel, { color: colors.textSecondary }]}>SKU Code:</Text>
+                      </View>
+                      <Text style={[styles.detailsInfoValue, { color: prod.sku ? colors.text : colors.textMuted }]}>
+                        {prod.sku || 'Not assigned'}
+                      </Text>
+                    </View>
+                  </View>
+                </ScrollView>
+
+                {/* Bottom Action Buttons */}
+                <View style={[styles.detailsActionsRow, { borderTopColor: colors.border }]}>
+                  {prod.track_stock ? (
+                    <TouchableOpacity
+                      style={[styles.detailsActionBtn, { backgroundColor: colors.backgroundSecondary, borderColor: colors.border }]}
+                      onPress={() => {
+                        const id = prod.id;
+                        setSelectedProduct(null);
+                        openAdjustment(id);
+                      }}
+                      accessibilityRole="button"
+                    >
+                      <Ionicons name="swap-vertical" size={18} color={colors.accent} />
+                      <Text style={[styles.detailsActionBtnText, { color: colors.text }]}>Adjust Stock</Text>
+                    </TouchableOpacity>
+                  ) : null}
+
+                  <TouchableOpacity
+                    style={[styles.detailsActionBtn, styles.detailsActionBtnPrimary, { backgroundColor: colors.accent }]}
+                    onPress={() => {
+                      const item = prod;
+                      setSelectedProduct(null);
+                      editProduct(item);
+                    }}
+                    accessibilityRole="button"
+                  >
+                    <Ionicons name="create-outline" size={18} color={colors.white} />
+                    <Text style={[styles.detailsActionBtnText, { color: colors.white }]}>Edit Product</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            );
+          })()}
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -1386,4 +1731,210 @@ const styles = StyleSheet.create({
   input: { minHeight: spacing.touchTarget, borderWidth: 1, borderColor: colors.borderDark, borderRadius: 8, paddingHorizontal: spacing.md, fontSize: 16, color: colors.text, backgroundColor: colors.white },
   actions: { flexDirection: 'row', gap: spacing.sm, paddingTop: spacing.sm },
   actionButton: { flex: 1 },
+  fieldHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  quickAddCategoryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: 1,
+    gap: 3,
+  },
+  quickAddCategoryBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  quickCatOverlay: {
+    zIndex: 999,
+    elevation: 20,
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: spacing.lg,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+  },
+  quickCatCard: {
+    width: '100%',
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: spacing.lg,
+    gap: spacing.sm,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.25,
+    shadowRadius: 10,
+    elevation: 10,
+  },
+  quickCatHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  quickCatIconBadge: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  quickCatTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+  },
+  quickCatHint: {
+    fontSize: 12,
+    marginBottom: spacing.xs,
+  },
+  quickCatActionRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+
+  // Product Details Bottom Sheet Modal
+  sheetOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    justifyContent: 'flex-end',
+  },
+  sheetBackdrop: {
+    ...StyleSheet.absoluteFill,
+  },
+  detailsSheetContainer: {
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingTop: 10,
+    paddingHorizontal: spacing.lg,
+    paddingBottom: Platform.OS === 'ios' ? 36 : 24,
+    maxHeight: '85%',
+  },
+  sheetDragHandle: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    alignSelf: 'center',
+    marginBottom: 12,
+  },
+  detailsHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: spacing.md,
+  },
+  detailsAvatar: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: spacing.md,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  detailsAvatarText: {
+    fontSize: 20,
+    fontWeight: '800',
+  },
+  detailsTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+  },
+  detailsSubtitle: {
+    fontSize: 13,
+    marginTop: 2,
+  },
+  detailsCloseBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  detailsScrollContent: {
+    gap: spacing.sm,
+    paddingBottom: spacing.sm,
+  },
+  detailsSectionCard: {
+    borderRadius: 14,
+    padding: spacing.md,
+    borderWidth: 1,
+    gap: spacing.xs,
+  },
+  detailsSectionTitle: {
+    fontSize: 11,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 4,
+  },
+  detailsPricingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-around',
+    paddingVertical: 4,
+  },
+  pricingItem: {
+    alignItems: 'center',
+    flex: 1,
+  },
+  pricingItemLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    marginBottom: 2,
+  },
+  pricingItemValue: {
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  pricingDivider: {
+    width: 1,
+    height: 28,
+  },
+  detailsInfoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 5,
+  },
+  detailsInfoItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  detailsInfoLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  detailsInfoValue: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  detailsActionsRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    paddingTop: spacing.md,
+    borderTopWidth: 1,
+    marginTop: spacing.xs,
+  },
+  detailsActionBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 46,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  detailsActionBtnPrimary: {
+    borderWidth: 0,
+  },
+  detailsActionBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
 });
