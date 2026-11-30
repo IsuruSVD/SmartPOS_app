@@ -4,11 +4,23 @@
     "slug": "smart-pos",
     "version": "1.0.0",
     "scheme": "smartpos",
-    "platforms": ["android", "ios", "web"],
+    "platforms": [
+      "android",
+      "ios",
+      "web"
+    ],
+    "android": {
+      "package": "com.techknowlk.smartpos",
+      "adaptiveIcon": {
+        "backgroundColor": "#2563EB"
+      }
+    },
     "plugins": [
       [
         "expo-router",
-        { "root": "app" }
+        {
+          "root": "app"
+        }
       ],
       [
         "expo-sqlite"
@@ -18,8 +30,9 @@
         {
           "cameraPermission": "Allow SmartPOS to access your camera to scan item barcodes."
         }
-      ]
+      ],
+      "expo-asset",
+      "expo-font"
     ]
   }
 }
-
