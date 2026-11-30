@@ -22,6 +22,7 @@ export interface ScannedItemRecord {
   time: string;
   success: boolean;
   priceCents?: number;
+  qty: number;
 }
 
 export interface BarcodeScanResult {
@@ -90,7 +91,13 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
     }
   }, [visible, isCaptureMode]);
 
-  const triggerFeedback = (success: boolean, name?: string, priceCents?: number, rawCode?: string) => {
+  const triggerFeedback = (
+    success: boolean,
+    name?: string,
+    priceCents?: number,
+    rawCode?: string,
+    qty?: number
+  ) => {
     // 1. Haptic Feedback
     if (Platform.OS !== 'web') {
       try {
@@ -109,11 +116,20 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
       clearTimeout(feedbackTimerRef.current);
     }
 
+    const currentQty = qty || 1;
+    const lineTotal = priceCents !== undefined ? priceCents * currentQty : undefined;
+
     if (success) {
       setFeedback({
         type: 'success',
-        title: isCaptureMode ? '✓ Barcode Captured' : `✓ Added: ${name || rawCode}`,
-        subtitle: isCaptureMode ? (rawCode || name) : (priceCents !== undefined ? `LKR ${(priceCents / 100).toFixed(2)}` : undefined),
+        title: isCaptureMode
+          ? '✓ Barcode Captured'
+          : `✓ Added: ${name || rawCode}${currentQty > 1 ? ` (×${currentQty})` : ''}`,
+        subtitle: isCaptureMode
+          ? rawCode || name
+          : lineTotal !== undefined
+          ? `LKR ${(lineTotal / 100).toFixed(2)}${currentQty > 1 ? ` (${currentQty} @ ${(priceCents! / 100).toFixed(2)})` : ''}`
+          : undefined,
       });
     } else {
       setFeedback({
@@ -137,18 +153,42 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
     const itemName = res?.name || trimmed;
     const itemPrice = res?.priceCents;
 
-    // Log to session history
-    const newRecord: ScannedItemRecord = {
-      id: `${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-      name: itemName,
-      barcode: trimmed,
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-      success: isSuccess,
-      priceCents: itemPrice,
-    };
+    let updatedQty = 1;
 
-    setRecentScans((prev) => [newRecord, ...prev.slice(0, 9)]);
-    triggerFeedback(isSuccess, itemName, itemPrice, trimmed);
+    setRecentScans((prev) => {
+      const existingIdx = prev.findIndex(
+        (item) => item.barcode.toLowerCase() === trimmed.toLowerCase() && item.success === isSuccess
+      );
+
+      const currentTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+      if (existingIdx >= 0) {
+        const existing = prev[existingIdx];
+        updatedQty = (existing.qty || 1) + 1;
+        const updated: ScannedItemRecord = {
+          ...existing,
+          qty: updatedQty,
+          time: currentTime,
+          priceCents: itemPrice ?? existing.priceCents,
+        };
+        const rest = prev.filter((_, idx) => idx !== existingIdx);
+        return [updated, ...rest];
+      }
+
+      const newRecord: ScannedItemRecord = {
+        id: `${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+        name: itemName,
+        barcode: trimmed,
+        time: currentTime,
+        success: isSuccess,
+        priceCents: itemPrice,
+        qty: 1,
+      };
+
+      return [newRecord, ...prev.slice(0, 8)];
+    });
+
+    triggerFeedback(isSuccess, itemName, itemPrice, trimmed, updatedQty);
 
     // If capture mode or single scan mode, close modal
     if (isCaptureMode) {
@@ -217,7 +257,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
       ? colors.danger
       : colors.accent;
 
-  const totalSessionAdded = recentScans.filter((s) => s.success).length;
+  const totalSessionAdded = recentScans.reduce((sum, s) => sum + (s.success ? (s.qty || 1) : 0), 0);
 
   const displayTitle = title || (isCaptureMode ? 'Scan Product Barcode' : 'Barcode Scanner');
   const displaySubtitle = isCaptureMode
@@ -475,24 +515,34 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
                   nestedScrollEnabled
                   showsVerticalScrollIndicator={false}
                 >
-                  {recentScans.slice(0, 3).map((item) => (
-                    <View key={item.id} style={styles.recentScanItem}>
-                      <Ionicons
-                        name={item.success ? 'checkmark-circle' : 'close-circle'}
-                        size={15}
-                        color={item.success ? colors.success : colors.danger}
-                      />
-                      <Text style={styles.recentScanName} numberOfLines={1}>
-                        {item.name}
-                      </Text>
-                      {item.priceCents !== undefined && (
-                        <Text style={styles.recentScanPrice}>
-                          LKR {(item.priceCents / 100).toFixed(2)}
+                  {recentScans.slice(0, 3).map((item) => {
+                    const unitPrice = item.priceCents ?? 0;
+                    const itemQty = item.qty || 1;
+                    const lineTotalCents = unitPrice * itemQty;
+                    return (
+                      <View key={item.id} style={styles.recentScanItem}>
+                        <Ionicons
+                          name={item.success ? 'checkmark-circle' : 'close-circle'}
+                          size={15}
+                          color={item.success ? colors.success : colors.danger}
+                        />
+                        <Text style={styles.recentScanName} numberOfLines={1}>
+                          {item.name}
                         </Text>
-                      )}
-                      <Text style={styles.recentScanTime}>{item.time}</Text>
-                    </View>
-                  ))}
+                        {itemQty > 1 && (
+                          <View style={styles.qtyBadge}>
+                            <Text style={styles.qtyBadgeText}>×{itemQty}</Text>
+                          </View>
+                        )}
+                        {item.priceCents !== undefined && (
+                          <Text style={styles.recentScanPrice}>
+                            LKR {(lineTotalCents / 100).toFixed(2)}
+                          </Text>
+                        )}
+                        <Text style={styles.recentScanTime}>{item.time}</Text>
+                      </View>
+                    );
+                  })}
                 </ScrollView>
               ) : (
                 <Text style={styles.emptyScansText}>No items scanned yet in this session.</Text>
@@ -856,6 +906,19 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
     color: colors.white,
+  },
+  qtyBadge: {
+    backgroundColor: 'rgba(59, 130, 246, 0.25)',
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 5,
+    borderWidth: 1,
+    borderColor: 'rgba(59, 130, 246, 0.45)',
+  },
+  qtyBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#93C5FD',
   },
   recentScanPrice: {
     fontSize: 11,
