@@ -205,48 +205,59 @@ export default function DashboardScreen() {
           <View style={styles.glassCardsRow}>
             {/* Profit Mini-card (Left & Wider) */}
             <View style={[styles.glassCard, styles.glassCardProfit]}>
-              <View style={styles.glassCardHeader}>
-                <Ionicons name="analytics-outline" size={13} color="rgba(255,255,255,0.9)" />
-                <Text style={styles.glassCardLabel}>{t('gross_profit')}</Text>
-              </View>
-              <Text style={styles.glassCardValue}>
+              <Text style={styles.glassCardLabel} numberOfLines={1}>{t('gross_profit')}</Text>
+              <Text style={styles.glassCardValue} numberOfLines={1}>
                 {metrics ? money(metrics.grossProfitCents) : '--'}
               </Text>
-              <Text style={styles.glassCardSub}>
-                {metrics ? `${metrics.profitMarginPct}% Margin` : '0%'}
-              </Text>
+              <View style={styles.glassCardFooter}>
+                <Text style={styles.glassCardSub} numberOfLines={1}>
+                  {metrics ? `${metrics.profitMarginPct}% Margin` : '0% Margin'}
+                </Text>
+                <View style={styles.glassCardIconBadge}>
+                  <Ionicons name="analytics-outline" size={12} color="#FFFFFF" />
+                </View>
+              </View>
             </View>
 
             {/* Orders Mini-card (Center) */}
-            <View style={styles.glassCard}>
-              <View style={styles.glassCardHeader}>
-                <Ionicons name="receipt-outline" size={13} color="rgba(255,255,255,0.9)" />
-                <Text style={styles.glassCardLabel}>{t('total_orders')}</Text>
-              </View>
-              <Text style={styles.glassCardValue}>
+            <View style={[styles.glassCard, styles.glassCardOrders]}>
+              <Text style={styles.glassCardLabel} numberOfLines={1}>{t('total_orders')}</Text>
+              <Text style={styles.glassCardValue} numberOfLines={1}>
                 {metrics ? String(metrics.transactionCount) : '0'}
               </Text>
-              <Text style={styles.glassCardSub}>
-                Avg: {metrics ? money(metrics.avgOrderCents) : '--'}
-              </Text>
+              <View style={styles.glassCardFooter}>
+                <Text style={styles.glassCardSub} numberOfLines={1}>
+                  Avg: {metrics ? money(metrics.avgOrderCents) : '--'}
+                </Text>
+                <View style={styles.glassCardIconBadge}>
+                  <Ionicons name="receipt-outline" size={12} color="#FFFFFF" />
+                </View>
+              </View>
             </View>
 
             {/* Low Stock Alerts Mini-card (Right) */}
-            <View style={styles.glassCard}>
-              <View style={styles.glassCardHeader}>
-                <Ionicons
-                  name={(metrics?.lowStockCount ?? 0) > 0 ? 'alert-circle-outline' : 'checkmark-circle-outline'}
-                  size={13}
-                  color="rgba(255,255,255,0.9)"
-                />
-                <Text style={styles.glassCardLabel}>Low Stock</Text>
-              </View>
-              <Text style={styles.glassCardValue}>
+            <View style={[styles.glassCard, styles.glassCardStock]}>
+              <Text style={styles.glassCardLabel} numberOfLines={1}>Low Stock</Text>
+              <Text style={styles.glassCardValue} numberOfLines={1}>
                 {metrics ? String(metrics.lowStockCount) : '0'}
               </Text>
-              <Text style={styles.glassCardSub}>
-                {(metrics?.lowStockCount ?? 0) > 0 ? 'Attention' : 'All Good'}
-              </Text>
+              <View style={styles.glassCardFooter}>
+                <Text style={styles.glassCardSub} numberOfLines={1}>
+                  {(metrics?.lowStockCount ?? 0) > 0 ? 'Attention' : 'All Good'}
+                </Text>
+                <View
+                  style={[
+                    styles.glassCardIconBadge,
+                    (metrics?.lowStockCount ?? 0) > 0 && styles.glassCardIconBadgeAlert,
+                  ]}
+                >
+                  <Ionicons
+                    name={(metrics?.lowStockCount ?? 0) > 0 ? 'alert-circle-outline' : 'checkmark-circle-outline'}
+                    size={12}
+                    color="#FFFFFF"
+                  />
+                </View>
+              </View>
             </View>
           </View>
         </View>
@@ -513,34 +524,59 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(255, 255, 255, 0.16)',
     borderRadius: 14,
-    padding: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 9,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.25)',
+    justifyContent: 'space-between',
+    minHeight: 82,
   },
   glassCardProfit: {
-    flex: 1.25,
+    flex: 1.18,
   },
-  glassCardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginBottom: 4,
+  glassCardOrders: {
+    flex: 1.02,
+  },
+  glassCardStock: {
+    flex: 0.95,
   },
   glassCardLabel: {
     color: 'rgba(255, 255, 255, 0.88)',
     fontSize: 11,
     fontWeight: '600',
+    marginBottom: 2,
   },
   glassCardValue: {
     color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '800',
-    marginBottom: 2,
+    marginBottom: 4,
+  },
+  glassCardFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
   glassCardSub: {
-    color: 'rgba(255, 255, 255, 0.72)',
-    fontSize: 9,
+    flex: 1,
+    color: 'rgba(255, 255, 255, 0.76)',
+    fontSize: 9.5,
     fontWeight: '600',
+    marginRight: 4,
+  },
+  glassCardIconBadge: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: 'rgba(255, 255, 255, 0.18)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.28)',
+  },
+  glassCardIconBadgeAlert: {
+    backgroundColor: 'rgba(239, 68, 68, 0.35)',
+    borderColor: 'rgba(239, 68, 68, 0.55)',
   },
 
   // Payment Mix Card
