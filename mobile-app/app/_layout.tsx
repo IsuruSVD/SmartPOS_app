@@ -5,6 +5,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { DatabaseService } from '../src/db/services/DatabaseService';
 import { ThemeProvider } from '../src/ui/ThemeContext';
 import { LanguageProvider } from '../src/i18n/LanguageContext';
+import { NotificationProvider } from '../src/ui/NotificationContext';
 
 export const DbContext = createContext<DatabaseService | null>(null);
 
@@ -60,7 +61,9 @@ export default function RootLayout() {
       <DbContext.Provider value={db}>
         <ThemeProvider db={db}>
           <LanguageProvider db={db}>
-            <Slot />
+            <NotificationProvider>
+              <Slot />
+            </NotificationProvider>
           </LanguageProvider>
         </ThemeProvider>
       </DbContext.Provider>

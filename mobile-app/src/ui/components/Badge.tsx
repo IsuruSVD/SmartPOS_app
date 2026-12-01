@@ -9,18 +9,21 @@ interface BadgeProps {
 }
 
 export const Badge: React.FC<BadgeProps> = ({ label, variant = 'neutral' }) => {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
 
   const getColors = () => {
     switch (variant) {
       case 'success':
-        return { bg: colors.successLight, text: colors.success };
+        return { bg: colors.successLight, text: colors.successDark };
       case 'warning':
-        return { bg: colors.warningLight, text: colors.warning };
+        return { bg: colors.warningLight, text: colors.warningDark };
       case 'danger':
-        return { bg: colors.dangerLight, text: colors.danger };
+        return { bg: colors.dangerLight, text: colors.dangerDark };
       default:
-        return { bg: colors.border, text: colors.textSecondary };
+        return {
+          bg: colors.border,
+          text: isDark ? '#E2E8F0' : colors.textSecondary,
+        };
     }
   };
 

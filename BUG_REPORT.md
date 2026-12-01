@@ -10,8 +10,8 @@
 | :--- | :---: |
 | 🔴 **Open / Reported** | 0 |
 | 🟡 **In Progress** | 0 |
-| 🟢 **Resolved / Verified** | 5 |
-| **Total Logged** | **5** |
+| 🟢 **Resolved / Verified** | 9 |
+| **Total Logged** | **9** |
 
 ---
 
@@ -134,6 +134,100 @@ Product registration form එකේ Barcode field එක `keyboardType="number-p
 * සියලුම Modals හි `KeyboardAvoidingView` සඳහා Android සහ iOS දෙකටම ගැළපෙන පරිදි `behavior={Platform.OS === 'ios' ? 'padding' : 'height'}` ලබා දෙන ලදී.
 * Form `ScrollView` එක සඳහා `automaticallyAdjustKeyboardInsets={true}`, `keyboardDismissMode="on-drag"`, `style={{ flexShrink: 1 }}`, සහ ප්‍රමාණවත් `contentContainerStyle={{ paddingBottom: 60 }}` ලබා දෙන ලදී.
 * දැන් keyboard එක open වී තිබියදීත් ඕනෑම field එකක් පහසුවෙන් keyboard එකට ඉහළින් scroll කර බැලිය හැකි අතර, screen එක drag කරද්දී keyboard එක dismiss වේ.
+
+#### 4. Affected Files
+* [mobile-app/app/(tabs)/products.tsx](file:///f:/GitHubProjects/SmartPOS_app/mobile-app/app/(tabs)/products.tsx)
+
+---
+
+### [BUG-006] Dark Mode Unreadable Text, Harsh White Dividers & Invisible Status Bar on Settings Screen
+* **Status:** 🟢 **Resolved & Verified**
+* **Priority:** 🟠 Medium (UI / Accessibility Contrast Defect)
+* **Module / Screen:** `Settings & Global Theme` ([settings.tsx](file:///f:/GitHubProjects/SmartPOS_app/mobile-app/app/(tabs)/settings.tsx), [ThemeContext.tsx](file:///f:/GitHubProjects/SmartPOS_app/mobile-app/src/ui/ThemeContext.tsx), [Badge.tsx](file:///f:/GitHubProjects/SmartPOS_app/mobile-app/src/ui/components/Badge.tsx))
+* **Date Reported:** 2026-12-01
+* **Date Resolved:** 2026-12-01
+
+#### 1. Description
+Dark Mode සක්‍රීය කළ විට Settings පිටුවේ "Store Configuration" සිට පහළට ඇති සියලුම Titles (Business Profile, Tax / VAT Settings, Manager Security PIN ආදී) තද අඳුරු පැහැයෙන් පෙන්වූ නිසා dark cards මත කියවීමට නොහැකි විය. තවද කාඩ්පත් ඇතුළත dividers තද සුදු පැහැයෙන් දිස්වූ අතර, ඉහළ system status bar icons (clock/battery) අඳුරු පසුබිම මත කළු පැහැයෙන් නොපෙනී ගොස් තිබුණි.
+
+#### 2. Root Cause Analysis (RCA)
+`settings.tsx` හි `StyleSheet.create` තුළ `theme.ts` වෙතින් import කළ static Light Mode `colors` object (`lightColors`) භාවිතා කර තිබුණි. ඉහළ sections 3ට පමණක් `useTheme()` මඟින් inline overrides ලබා දී තිබූ අතර, අනෙක් sections සහ Reports modal footer එක static light colors මත රැඳී තිබුණි. තවද `ThemeContext.tsx` හි global `<StatusBar barStyle />` පාලනයක් නොතිබුණි.
+
+#### 3. Resolution
+* `settings.tsx` වෙතින් static `colors` import එක ඉවත් කර, `useMemo(() => createStyles(colors, isDark), [colors, isDark])` pattern එකට යාවත්කාලීන කරන ලදී. Light Mode වර්ණ 100% පෙර පරිදිම සුරැකෙන අතර Dark Mode හිදී සියලු text, dividers, modals, සහ footer පැහැදිලි contrast සහිතව දිස්වේ.
+* `ThemeContext.tsx` තුළ `<StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />` එක් කර Dark Mode හිදී status bar icons සුදු පැහැයට හැරෙන ලෙස සකස් කරන ලදී.
+* `Badge.tsx` හි semantic badges සඳහා `successDark` / `warningDark` / `dangerDark` සහ Dark Mode neutral badge සඳහා high-contrast text color යොදන ලදී.
+
+#### 4. Affected Files
+* [mobile-app/app/(tabs)/settings.tsx](file:///f:/GitHubProjects/SmartPOS_app/mobile-app/app/(tabs)/settings.tsx)
+* [mobile-app/src/ui/ThemeContext.tsx](file:///f:/GitHubProjects/SmartPOS_app/mobile-app/src/ui/ThemeContext.tsx)
+* [mobile-app/src/ui/components/Badge.tsx](file:///f:/GitHubProjects/SmartPOS_app/mobile-app/src/ui/components/Badge.tsx)
+
+---
+
+### [BUG-007] Dark Mode Color Mismatches on Sales History Screen & Analytics Carousel
+* **Status:** 🟢 **Resolved & Verified**
+* **Priority:** 🟠 Medium (UI / Contrast Defect)
+* **Module / Screen:** `Sales History & Analytics` ([sales.tsx](file:///f:/GitHubProjects/SmartPOS_app/mobile-app/app/(tabs)/sales.tsx), [SalesAnalyticsCarousel.tsx](file:///f:/GitHubProjects/SmartPOS_app/mobile-app/src/ui/components/SalesAnalyticsCarousel.tsx))
+* **Date Reported:** 2026-12-01
+* **Date Resolved:** 2026-12-01
+
+#### 1. Description
+Dark Mode හිදී Sales පිටුවේ invoice cards වල මැද divider ඉරි තද සුදු පැහැයෙන්ද, `COMPLETED` / `REFUNDED` / `PARTIALLY REFUNDED` status badges සුදු-පැහැති pastel pills ලෙසද දිස්විය. තවද Receipt සහ Partial Return modals ඇතුළත dividers, `Print Preview` button border, සහ `+/−` quantity buttons static Light Mode borders භාවිතා කර තිබුණි. Analytics Carousel හි stepper label (`Top Best Sellers`) සහ `Next` button එකේ contrast අඩු වී තිබුණි.
+
+#### 2. Root Cause Analysis (RCA)
+`sales.tsx` හි `StyleSheet.create` තුළ static `lightColors` import කර භාවිතා කර තිබූ බැවින් inline overrides නොලැබූ borders, badges, සහ modal dividers Dark Mode වලට අනුව update නොවීය. `SalesAnalyticsCarousel.tsx` හි stepper label වර්ණ Light Mode සඳහා පමණක් hardcoded කර තිබුණි.
+
+#### 3. Resolution
+* `sales.tsx` වෙතින් static `colors` import එක ඉවත් කර `useMemo(() => createStyles(colors, isDark), [colors, isDark])` pattern එකට යාවත්කාලීන කරන ලදී. Sale cards, status badges, Receipt Detail modal, සහ Partial Return modal සියල්ල Light Mode වෙනස් නොවී Dark Mode වලට පරිපූර්ණව ගැලපෙන ලෙස සකස් කරන ලදී.
+* `SalesAnalyticsCarousel.tsx` හි Dark Mode සඳහා high-contrast stepper accent වර්ණ (`#60A5FA`, `#2DD4BF`, `#818CF8`) සහ පැහැදිලි `Next` button surface/border එක් කරන ලදී.
+
+#### 4. Affected Files
+* [mobile-app/app/(tabs)/sales.tsx](file:///f:/GitHubProjects/SmartPOS_app/mobile-app/app/(tabs)/sales.tsx)
+* [mobile-app/src/ui/components/SalesAnalyticsCarousel.tsx](file:///f:/GitHubProjects/SmartPOS_app/mobile-app/src/ui/components/SalesAnalyticsCarousel.tsx)
+
+---
+
+### [BUG-008] Dark Mode Stale Category Avatars & Modal Contrast Defects on Billing (POS) Screen
+* **Status:** 🟢 **Resolved & Verified**
+* **Priority:** 🟠 Medium (UI / State & Theme Defect)
+* **Module / Screen:** `Billing / POS Register` ([pos.tsx](file:///f:/GitHubProjects/SmartPOS_app/mobile-app/app/(tabs)/pos.tsx))
+* **Date Reported:** 2026-12-01
+* **Date Resolved:** 2026-12-01
+
+#### 1. Description
+Dark Mode සක්‍රීය කළ පසු Billing පිටුවේ product cards වල category avatar රවුම් Light Mode සුදු-pastel වර්ණ වලම හිර වී පෙන්විය. තවද Header එකේ Clear Cart button එක, Checkout/Discount/Thermal modals වල Close (`✕`) buttons, `Amount Due` divider ඉර, `Change Due` border, සහ Post-Sale Success Modal එකේ checkmark රවුම හා `Change Given` text static Light Mode වර්ණ වලින් දිස්විය.
+
+#### 2. Root Cause Analysis (RCA)
+`pos.tsx` හි `getCategoryTheme` callback එකේ dependency array එක `[]` ලෙස හිස්ව තිබූ බැවින් theme මාරු වන විට `colors.categoryColors` යාවත්කාලීන නොවීය. එමෙන්ම `StyleSheet.create` තුළ static Light Mode `colors` object එක භාවිතා කර තිබුණි.
+
+#### 3. Resolution
+* `getCategoryTheme` හි `useCallback` dependency array එකට `[colors]` එක් කර Light/Dark theme මාරු කළ සැණින් avatar වර්ණ update වන ලෙස සකස් කරන ලදී.
+* `pos.tsx` වෙතින් static `colors` import එක ඉවත් කර `useMemo(() => createStyles(colors, isDark), [colors, isDark])` pattern එකට යාවත්කාලීන කරන ලදී.
+* Header buttons, Close (`✕`) buttons, Checkout Sheet dividers/borders, Discount danger text, සහ Payment Successful celebration modal එක Dark Mode හා Light Mode දෙකටම පරිපූර්ණව ගැලපෙන ලෙස නිවැරදි කරන ලදී.
+
+#### 4. Affected Files
+* [mobile-app/app/(tabs)/pos.tsx](file:///f:/GitHubProjects/SmartPOS_app/mobile-app/app/(tabs)/pos.tsx)
+
+---
+
+### [BUG-009] Dark Mode Hardcoded Light-Mode Sub-Modals, Stock Pills, Dividers & Movements Contrast on Products Screen
+* **Status:** 🟢 **Resolved & Verified**
+* **Priority:** 🟠 Medium (UI / Contrast & Sub-Modal Theme Defect)
+* **Module / Screen:** `Product Catalog & Sub-Modals` ([products.tsx](file:///f:/GitHubProjects/SmartPOS_app/mobile-app/app/(tabs)/products.tsx))
+* **Date Reported:** 2026-12-01
+* **Date Resolved:** 2026-12-01
+
+#### 1. Description
+Dark Mode හිදී Products පිටුවේ product cards මැද divider ඉරි තද සුදු පැහැයෙන්ද, Stock Status pills (`21 units on hand` / `Out of Stock`) සුදු pastel pills ලෙසද, Avatar border එක `#BFDBFE` ලෙසද, Category badge එක padding/radius නොමැතිවද දිස්විය. එමෙන්ම `Movements` tab එකේ ධන stock අගයන් තද කළු පැහැයෙන් නොපෙනී ගොස් තිබූ අතර, `Add Category`, `Adjust Stock`, `Add Supplier`, `Receive Delivery`, සහ `Manager PIN` යන sub-modals 5ම සම්පූර්ණයෙන්ම Light Mode (සුදු පසුබිමෙන්) විවෘත විය.
+
+#### 2. Root Cause Analysis (RCA)
+`products.tsx` හි `StyleSheet.create` තුළ static `lightColors` භාවිතා කර තිබූ අතර, එම sub-modals 5 සඳහා `useTheme()` මඟින් කිසිදු dynamic color override එකක් යොදා නොතිබුණි.
+
+#### 3. Resolution
+* `products.tsx` වෙතින් static `colors` import එක ඉවත් කර `useMemo(() => createStyles(colors, isDark), [colors, isDark])` pattern එකට convert කරන ලදී (theme මාරු වන අවස්ථාවේ පමණක් styles ගණනය වන බැවින් කිසිදු performance බලපෑමක් නැත).
+* `Field` සහ `PurchaseCard` සඳහා වෙනම lightweight `helperStyles` වෙන් කරන ලදී.
+* Product cards, Stock pills, Avatar borders, Category badge pill padding/radius, `Adjust`/`Edit` borders, List bottom padding (`100`), `Movements` quantity contrast, සහ සියලුම sub-modals 8 Light Mode වෙනස් නොවන පරිදි Dark Mode සඳහා සම්පූර්ණයෙන්ම අනුගත කරන ලදී.
 
 #### 4. Affected Files
 * [mobile-app/app/(tabs)/products.tsx](file:///f:/GitHubProjects/SmartPOS_app/mobile-app/app/(tabs)/products.tsx)

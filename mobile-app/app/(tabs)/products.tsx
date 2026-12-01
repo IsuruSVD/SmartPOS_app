@@ -1,6 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
-  Alert,
   FlatList,
   KeyboardAvoidingView,
   Modal,
@@ -19,9 +18,10 @@ import { useDb } from '../_layout';
 import type { Category, Product, StockMovement } from '../../src/db/types';
 import type { Supplier } from '../../src/db/repositories/SupplierRepository';
 import type { Purchase } from '../../src/db/repositories/PurchaseRepository';
-import { colors, spacing, shadows } from '../../src/ui/theme';
+import { spacing, shadows, type ThemeColors } from '../../src/ui/theme';
 import { useTheme } from '../../src/ui/ThemeContext';
 import { useLanguage } from '../../src/i18n/LanguageContext';
+import { useNotification } from '../../src/ui/NotificationContext';
 import { Header } from '../../src/ui/components/Header';
 import { EmptyState } from '../../src/ui/components/EmptyState';
 import { Button } from '../../src/ui/components/Button';
@@ -75,8 +75,10 @@ const movementTitle = (type: string) =>
 
 export default function ProductsScreen() {
   const db = useDb();
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const { language, t, getProductName } = useLanguage();
+  const { showToast, showDialog } = useNotification();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
   const [activeTab, setActiveTab] = useState<InventoryTab>('products');
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -148,7 +150,11 @@ export default function ProductsScreen() {
     setPurchases(await db.purchases.findRecent());
   }, [db]);
 
-  useFocusEffect(useCallback(() => { load().catch((e) => Alert.alert('Inventory could not load', String(e))); }, [load]));
+  useFocusEffect(
+    useCallback(() => {
+      load().catch((e) => showToast({ type: 'error', title: 'Inventory could not load', message: String(e) }));
+    }, [load, showToast])
+  );
 
   const visible = useMemo(() => {
     const q = search.trim().toLocaleLowerCase();
@@ -175,7 +181,11 @@ export default function ProductsScreen() {
     const validStock = /^\d+(\.\d{1,3})?$/.test(draft.stock);
     const validThreshold = !draft.low_stock_threshold.trim() || /^\d+(\.\d{1,3})?$/.test(draft.low_stock_threshold.trim());
     if (!primaryName || !validMoney || (!editingProductId && !validStock) || !validThreshold || Number(draft.price) <= 0) {
-      Alert.alert('Check product details', 'Enter at least one name (English or Sinhala), a price greater than zero, a valid cost, and valid numeric quantities (up to 3 decimal places).');
+      showDialog({
+        type: 'warning',
+        title: 'Check Product Details',
+        message: 'Enter at least one name (English or Sinhala), a price greater than zero, a valid cost, and valid numeric quantities (up to 3 decimal places).',
+      });
       return;
     }
 
@@ -187,10 +197,11 @@ export default function ProductsScreen() {
       );
       if (existingWithBarcode) {
         const prodName = getProductName(existingWithBarcode, language) || existingWithBarcode.name;
-        Alert.alert(
-          'Barcode in Use',
-          `This barcode is already assigned to "${prodName}". Please use a unique barcode.`
-        );
+        showDialog({
+          type: 'warning',
+          title: 'Barcode in Use',
+          message: `This barcode is already assigned to "${prodName}". Please use a unique barcode.`,
+        });
         return;
       }
     }
@@ -201,10 +212,11 @@ export default function ProductsScreen() {
         (p) => p.sku && p.sku.trim().toLowerCase() === trimmedSku.toLowerCase() && p.id !== editingProductId
       );
       if (existingWithSku) {
-        Alert.alert(
-          'SKU in Use',
-          `A product with SKU "${trimmedSku}" already exists. Please use a unique SKU.`
-        );
+        showDialog({
+          type: 'warning',
+          title: 'SKU in Use',
+          message: `A product with SKU "${trimmedSku}" already exists. Please use a unique SKU.`,
+        });
         return;
       }
     }
@@ -217,6 +229,7 @@ export default function ProductsScreen() {
     const productUnit = draft.unit.trim() || 'pcs';
 
     const commitProductSave = async () => {
+      const wasEditing = Boolean(editingProductId);
       setSaving(true);
       try {
         if (editingProductId) {
@@ -251,14 +264,27 @@ export default function ProductsScreen() {
         setEditingProductId(null);
         setFormOpen(false);
         await load();
+        showToast({
+          type: 'success',
+          title: wasEditing ? 'Product Updated' : 'Product Registered',
+          message: `${primaryName} has been saved successfully.`,
+        });
       } catch (e) {
         const errMsg = e instanceof Error ? e.message : String(e);
         if (errMsg.includes('UNIQUE constraint failed: products.sku')) {
-          Alert.alert('SKU in Use', `A product with this SKU already exists. Please choose a different SKU.`);
+          showDialog({
+            type: 'warning',
+            title: 'SKU in Use',
+            message: 'A product with this SKU already exists. Please choose a different SKU.',
+          });
         } else if (errMsg.includes('UNIQUE constraint failed: products.barcode')) {
-          Alert.alert('Barcode in Use', `A product with this barcode already exists. Please choose a different barcode.`);
+          showDialog({
+            type: 'warning',
+            title: 'Barcode in Use',
+            message: 'A product with this barcode already exists. Please choose a different barcode.',
+          });
         } else {
-          Alert.alert('Could not save product', errMsg);
+          showDialog({ type: 'error', title: 'Could Not Save Product', message: errMsg });
         }
       } finally {
         setSaving(false);
@@ -268,20 +294,21 @@ export default function ProductsScreen() {
     const priceNum = Number(draft.price);
     const costNum = Number(draft.cost);
     if (priceNum < costNum) {
-      Alert.alert(
-        'Selling Price Lower than Cost',
-        `The selling price (LKR ${priceNum.toFixed(2)}) is lower than the unit cost (LKR ${costNum.toFixed(2)}). You will make a loss on this item. Do you want to proceed?`,
-        [
-          { text: 'Review / වෙනස් කරන්න', style: 'cancel' },
+      showDialog({
+        type: 'warning',
+        title: 'Selling Price Lower than Cost',
+        message: `The selling price (LKR ${priceNum.toFixed(2)}) is lower than the unit cost (LKR ${costNum.toFixed(2)}). You will make a loss on this item. Do you want to proceed?`,
+        buttons: [
+          { text: 'Review', style: 'cancel' },
           {
-            text: 'Proceed Anyway / ඉදිරියට යන්න',
+            text: 'Proceed Anyway',
             style: 'destructive',
             onPress: () => {
               void commitProductSave();
             },
           },
-        ]
-      );
+        ],
+      });
       return;
     }
 
@@ -309,7 +336,11 @@ export default function ProductsScreen() {
   const openAdjustment = (productId?: string) => {
     const trackedProducts = products.filter((product) => product.track_stock);
     if (!trackedProducts.length) {
-      Alert.alert('No tracked products', 'Add a product with stock tracking enabled before making an adjustment.');
+      showToast({
+        type: 'warning',
+        title: 'No Tracked Products',
+        message: 'Add a product with stock tracking enabled before making an adjustment.',
+      });
       return;
     }
     setAdjustmentProductId(productId ?? trackedProducts[0].id);
@@ -324,7 +355,11 @@ export default function ProductsScreen() {
     const quantityMilli = quantityValid ? Math.round(Number(adjustmentQuantity) * 1000) : 0;
     const selected = products.find((product) => product.id === adjustmentProductId);
     if (!selected || !quantityMilli) {
-      Alert.alert('Check adjustment details', 'Choose a product and enter a quantity greater than zero with up to three decimal places.');
+      showDialog({
+        type: 'warning',
+        title: 'Check Adjustment Details',
+        message: 'Choose a product and enter a quantity greater than zero with up to three decimal places.',
+      });
       return;
     }
     setAdjustmentSaving(true);
@@ -332,9 +367,17 @@ export default function ProductsScreen() {
       await db.adjustStock(selected.id, adjustmentDirection, quantityMilli, adjustmentNote);
       setAdjustmentOpen(false);
       await load();
-      Alert.alert('Stock updated', `${selected.name}: ${adjustmentDirection === 'add' ? '+' : '−'}${quantityMilli / 1000} ${selected.unit}`);
+      showToast({
+        type: 'success',
+        title: 'Stock Updated',
+        message: `${selected.name}: ${adjustmentDirection === 'add' ? '+' : '−'}${quantityMilli / 1000} ${selected.unit}`,
+      });
     } catch (e) {
-      Alert.alert('Adjustment could not be saved', e instanceof Error ? e.message : String(e));
+      showDialog({
+        type: 'error',
+        title: 'Adjustment Failed',
+        message: e instanceof Error ? e.message : String(e),
+      });
     } finally {
       setAdjustmentSaving(false);
     }
@@ -345,7 +388,11 @@ export default function ProductsScreen() {
     const quantityMilli = quantityValid ? Math.round(Number(adjustmentQuantity) * 1000) : 0;
     const selected = products.find((product) => product.id === adjustmentProductId);
     if (!selected || !quantityMilli) {
-      Alert.alert('Check adjustment details', 'Choose a product and enter a quantity greater than zero with up to three decimal places.');
+      showDialog({
+        type: 'warning',
+        title: 'Check Adjustment Details',
+        message: 'Choose a product and enter a quantity greater than zero with up to three decimal places.',
+      });
       return;
     }
 
@@ -359,7 +406,11 @@ export default function ProductsScreen() {
 
   const verifyAndProceedAdjustment = async () => {
     if (enteredPin.trim() !== managerPin.trim()) {
-      Alert.alert('Authorization Failed', 'Incorrect Manager PIN. Stock adjustment not authorized.');
+      showDialog({
+        type: 'error',
+        title: 'Authorization Failed',
+        message: 'Incorrect Manager PIN. Stock adjustment not authorized.',
+      });
       return;
     }
     setPinModalVisible(false);
@@ -382,33 +433,47 @@ export default function ProductsScreen() {
     const qtyOk = /^\d+(\.\d{1,3})?$/.test(purchaseQuantity) && Number(purchaseQuantity) > 0;
     const costOk = /^\d+(\.\d{1,2})?$/.test(purchaseUnitCost);
     if (!purchaseProductId || !qtyOk || !costOk) {
-      Alert.alert('Check delivery item', 'Choose a product and enter a valid quantity and unit cost.');
+      showDialog({
+        type: 'warning',
+        title: 'Check Delivery Item',
+        message: 'Choose a product and enter a valid quantity and unit cost.',
+      });
       return;
     }
     setPurchaseLines((lines) => [...lines, { product_id: purchaseProductId, quantity: purchaseQuantity, unit_cost: purchaseUnitCost }]);
   };
 
   const saveSupplier = async () => {
-    if (!supplierName.trim()) {
-      Alert.alert('Supplier name required', 'Enter a supplier name.');
+    const trimmedName = supplierName.trim();
+    if (!trimmedName) {
+      showDialog({ type: 'warning', title: 'Supplier Name Required', message: 'Enter a supplier name.' });
       return;
     }
     try {
-      await db.createSupplier({ name: supplierName, phone: supplierPhone, email: supplierEmail });
+      await db.createSupplier({ name: trimmedName, phone: supplierPhone, email: supplierEmail });
       setSupplierOpen(false);
       setSupplierName('');
       setSupplierPhone('');
       setSupplierEmail('');
       await load();
+      showToast({
+        type: 'success',
+        title: 'Supplier Added',
+        message: `"${trimmedName}" has been saved.`,
+      });
     } catch (e) {
-      Alert.alert('Could not save supplier', e instanceof Error ? e.message : String(e));
+      showDialog({
+        type: 'error',
+        title: 'Could Not Save Supplier',
+        message: e instanceof Error ? e.message : String(e),
+      });
     }
   };
 
   const saveCategory = async () => {
     const name = newCatName.trim();
     if (!name) {
-      Alert.alert('Name required', 'Enter a category name.');
+      showDialog({ type: 'warning', title: 'Name Required', message: 'Enter a category name.' });
       return;
     }
     try {
@@ -416,37 +481,47 @@ export default function ProductsScreen() {
       setNewCatName('');
       setCategoryOpen(false);
       await load();
-      Alert.alert('Category created', `Category "${name}" added.`);
+      showToast({
+        type: 'success',
+        title: 'Category Created',
+        message: `Category "${name}" added.`,
+      });
     } catch (e) {
-      Alert.alert('Could not save category', e instanceof Error ? e.message : String(e));
+      showDialog({
+        type: 'error',
+        title: 'Could Not Save Category',
+        message: e instanceof Error ? e.message : String(e),
+      });
     }
   };
 
   const saveQuickCategory = async () => {
     const name = quickCatName.trim();
     if (!name) {
-      Alert.alert('Name required', 'Enter a category name.');
+      showDialog({ type: 'warning', title: 'Name Required', message: 'Enter a category name.' });
       return;
     }
 
     // Check if category already exists (case-insensitive)
     const existing = categories.find((c) => c.name.trim().toLowerCase() === name.toLowerCase());
     if (existing) {
-      Alert.alert(
-        'Category Already Exists',
-        `Category "${existing.name}" already exists. Do you want to select it for this product?`,
-        [
+      showDialog({
+        type: 'info',
+        title: 'Category Already Exists',
+        message: `Category "${existing.name}" already exists. Do you want to select it for this product?`,
+        buttons: [
           { text: 'Cancel', style: 'cancel' },
           {
             text: 'Select Existing',
+            style: 'default',
             onPress: () => {
               setDraft((prev) => ({ ...prev, category_id: existing.id }));
               setQuickCatName('');
               setQuickCatOpen(false);
             },
           },
-        ]
-      );
+        ],
+      });
       return;
     }
 
@@ -458,7 +533,11 @@ export default function ProductsScreen() {
       setQuickCatName('');
       setQuickCatOpen(false);
     } catch (e) {
-      Alert.alert('Could not save category', e instanceof Error ? e.message : String(e));
+      showDialog({
+        type: 'error',
+        title: 'Could Not Save Category',
+        message: e instanceof Error ? e.message : String(e),
+      });
     } finally {
       setQuickCatSaving(false);
     }
@@ -466,7 +545,11 @@ export default function ProductsScreen() {
 
   const receivePurchase = async () => {
     if (!purchaseLines.length) {
-      Alert.alert('Delivery is empty', 'Add at least one product line before receiving.');
+      showDialog({
+        type: 'warning',
+        title: 'Delivery is Empty',
+        message: 'Add at least one product line before receiving.',
+      });
       return;
     }
     setPurchaseSaving(true);
@@ -483,9 +566,17 @@ export default function ProductsScreen() {
       });
       setPurchaseOpen(false);
       await load();
-      Alert.alert('Delivery received', 'Purchase recorded and tracked stock updated.');
+      showToast({
+        type: 'success',
+        title: 'Delivery Received',
+        message: 'Purchase recorded and tracked stock updated.',
+      });
     } catch (e) {
-      Alert.alert('Could not receive delivery', e instanceof Error ? e.message : String(e));
+      showDialog({
+        type: 'error',
+        title: 'Could Not Receive Delivery',
+        message: e instanceof Error ? e.message : String(e),
+      });
     } finally {
       setPurchaseSaving(false);
     }
@@ -645,7 +736,7 @@ export default function ProductsScreen() {
           data={visible}
           keyExtractor={(item) => item.id}
           contentContainerStyle={visible.length ? styles.list : styles.emptyList}
-          onRefresh={() => { load().catch((e) => Alert.alert('Refresh failed', String(e))); }}
+          onRefresh={() => { load().catch((e) => showToast({ type: 'error', title: 'Refresh Failed', message: String(e) })); }}
           refreshing={false}
           ListEmptyComponent={
             <EmptyState
@@ -737,7 +828,7 @@ export default function ProductsScreen() {
             data={visibleMovements}
             keyExtractor={(item) => item.id}
             contentContainerStyle={visibleMovements.length ? styles.list : styles.emptyList}
-            onRefresh={() => { load().catch((e) => Alert.alert('Refresh failed', String(e))); }}
+            onRefresh={() => { load().catch((e) => showToast({ type: 'error', title: 'Refresh Failed', message: String(e) })); }}
             refreshing={false}
             ListEmptyComponent={
               <EmptyState
@@ -788,10 +879,13 @@ export default function ProductsScreen() {
                 purchase={purchase}
                 onPress={async () => {
                   const items = await db.purchases.findItems(purchase.id);
-                  Alert.alert(
-                    'Purchase details',
-                    items.map((item) => `${item.product_name}: ${item.quantity_milli / 1000} × ${moneyText(item.unit_cost_cents)}`).join('\n') || 'No items recorded.'
-                  );
+                  showDialog({
+                    type: 'info',
+                    title: 'Purchase Details',
+                    message:
+                      items.map((item) => `${item.product_name}: ${item.quantity_milli / 1000} × ${moneyText(item.unit_cost_cents)}`).join('\n') ||
+                      'No items recorded.',
+                  });
                 }}
               />
             ))
@@ -1467,15 +1561,15 @@ function Field(props: {
 }) {
   const { colors } = useTheme();
   return (
-    <View style={styles.field}>
-      <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>{props.label}</Text>
+    <View style={helperStyles.field}>
+      <Text style={[helperStyles.fieldLabel, { color: colors.textSecondary }]}>{props.label}</Text>
       <TextInput
         value={props.value}
         onChangeText={props.onChangeText}
         placeholder={props.placeholder}
         placeholderTextColor={colors.textMuted}
         keyboardType={props.keyboardType ?? 'default'}
-        style={[styles.input, { backgroundColor: colors.background, borderColor: colors.border, color: colors.text }]}
+        style={[helperStyles.input, { backgroundColor: colors.background, borderColor: colors.border, color: colors.text }]}
         autoCapitalize={props.keyboardType ? 'none' : 'sentences'}
       />
     </View>
@@ -1486,16 +1580,16 @@ function PurchaseCard(props: { purchase: PurchaseRow; onPress: () => void }) {
   const { colors } = useTheme();
   return (
     <TouchableOpacity
-      style={[styles.purchaseCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
+      style={[helperStyles.purchaseCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
       onPress={props.onPress}
       accessibilityRole="button"
       accessibilityLabel="View received purchase details"
     >
-      <View style={styles.productTop}>
-        <Text style={[styles.productName, { color: colors.text }]}>{props.purchase.reference_no || 'Received delivery'}</Text>
-        <Text style={[styles.productPrice, { color: colors.accent }]}>{moneyText(props.purchase.total_cents)}</Text>
+      <View style={helperStyles.purchaseTop}>
+        <Text style={[helperStyles.purchaseTitle, { color: colors.text }]}>{props.purchase.reference_no || 'Received delivery'}</Text>
+        <Text style={[helperStyles.purchasePrice, { color: colors.accent }]}>{moneyText(props.purchase.total_cents)}</Text>
       </View>
-      <Text style={[styles.productMeta, { color: colors.textSecondary }]}>
+      <Text style={[helperStyles.purchaseMeta, { color: colors.textSecondary }]}>
         {props.purchase.supplier_name || 'No supplier'} ·{' '}
         {props.purchase.received_at ? new Date(props.purchase.received_at).toLocaleDateString() : 'Date unavailable'}
       </Text>
@@ -1503,438 +1597,559 @@ function PurchaseCard(props: { purchase: PurchaseRow; onPress: () => void }) {
   );
 }
 
-const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: colors.background },
-  addBtn: {
-    minHeight: spacing.touchTarget,
-    paddingHorizontal: 14,
-    backgroundColor: colors.accent,
-    borderRadius: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    ...shadows.sm,
-  },
-  addBtnText: { fontSize: 13, fontWeight: '700', color: colors.white },
-  segmentsWrapper: {
-    paddingTop: 10,
-    paddingBottom: 8,
-    backgroundColor: colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  segments: {
-    flexDirection: 'row',
-    gap: 8,
-    paddingHorizontal: spacing.lg,
-  },
-  segment: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 10,
-    backgroundColor: colors.backgroundSecondary,
-    borderWidth: 1,
-    borderColor: 'transparent',
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: spacing.touchTarget,
-  },
-  segmentActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  segmentText: { fontSize: 13, fontWeight: '600', color: colors.textSecondary },
-  segmentTextActive: { color: colors.white, fontWeight: '700' },
-  categoryFilterRow: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: 12,
-    paddingBottom: 8,
-  },
-  categoryChips: { gap: 8 },
-  addCatChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 20,
-    backgroundColor: colors.primaryTint,
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-    minHeight: 42,
-  },
-  addCatChipText: { fontSize: 12, fontWeight: '700', color: colors.accent },
-  catFilterChip: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 20,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    minHeight: 42,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  catFilterChipActive: { backgroundColor: colors.accent, borderColor: colors.accent },
-  catFilterChipText: { fontSize: 12, fontWeight: '600', color: colors.textSecondary },
-  catFilterChipTextActive: { color: colors.white, fontWeight: '700' },
-  catFormChip: { paddingHorizontal: spacing.md, paddingVertical: 8, borderRadius: 8, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, marginRight: spacing.xs },
-  catFormChipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-  catFormChipText: { fontSize: 13, fontWeight: '600', color: colors.textSecondary },
-  catFormChipTextActive: { color: colors.white },
-  searchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginHorizontal: spacing.lg,
-    marginBottom: spacing.sm,
-    gap: spacing.sm,
-  },
-  searchContainer: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 8,
-    minHeight: 44,
-    paddingHorizontal: spacing.md,
-  },
-  searchIcon: {
-    marginRight: 6,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 14,
-    color: colors.text,
-  },
-  searchScannerBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 8,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  barcodeInputRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  barcodeTextInput: {
-    flex: 1,
-  },
-  barcodeScanBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    height: spacing.touchTarget,
-    paddingHorizontal: 16,
-    borderRadius: 8,
-    justifyContent: 'center',
-  },
-  barcodeScanBtnText: {
-    color: colors.white,
-    fontWeight: '700',
-    fontSize: 13,
-  },
-  list: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.sm },
-  emptyList: { flexGrow: 1 },
-  productCard: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
-    borderWidth: 1,
-    borderRadius: 16,
-    padding: spacing.md,
-    gap: spacing.sm,
-    ...shadows.card,
-  },
-  productTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  productAvatarCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.primaryTint,
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  productAvatarText: { fontSize: 18, fontWeight: '800', color: colors.accent },
-  productName: { fontSize: 15, fontWeight: '700', color: colors.text },
-  categoryBadge: { fontSize: 11, fontWeight: '700', color: colors.accent, marginTop: 1 },
-  productPrice: { fontSize: 16, fontWeight: '800', color: colors.accent },
-  productMeta: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
-  productBottomRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    paddingTop: spacing.xs,
-  },
-  stockStatusBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
-  },
-  stockOkBadge: { backgroundColor: colors.successLight },
-  stockLowBadge: { backgroundColor: colors.warningLight },
-  stockOutBadge: { backgroundColor: colors.dangerLight },
-  stockStatusText: { fontSize: 11, fontWeight: '700' },
-  stockOkText: { color: colors.successDark },
-  stockLowText: { color: colors.warningDark },
-  stockOutText: { color: colors.dangerDark },
-  cardActionsRow: { flexDirection: 'row', gap: spacing.xs },
-  cardActionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    backgroundColor: colors.backgroundSecondary,
-  },
-  cardActionBtnText: { fontSize: 12, fontWeight: '700', color: colors.primary },
-  movementPane: { flex: 1 },
-  newAdjustment: { marginHorizontal: spacing.lg, marginBottom: spacing.sm },
-  movementCard: { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: 12, padding: spacing.lg, gap: spacing.xs },
-  movementTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
-  movementQuantity: { color: colors.primary, fontSize: 15, fontWeight: '700' },
-  movementNegative: { color: colors.danger },
-  movementNote: { color: colors.text, fontSize: 13 },
-  purchaseActions: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md },
-  purchaseAction: { flex: 1 },
-  sectionTitle: { fontSize: 16, fontWeight: '700', color: colors.text, marginTop: spacing.md, marginBottom: spacing.sm },
-  sectionHint: { color: colors.textSecondary, fontSize: 13, paddingVertical: spacing.sm },
-  purchaseCard: { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: 12, padding: spacing.lg, gap: spacing.xs, marginBottom: spacing.sm },
-  addLineButton: { marginBottom: spacing.md },
-  lineRow: { minHeight: spacing.touchTarget, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, borderBottomWidth: 1, borderColor: colors.border },
-  lineText: { flex: 1, color: colors.text, fontSize: 13 },
-  removeLine: { minHeight: spacing.touchTarget, justifyContent: 'center', paddingHorizontal: spacing.sm },
-  removeLineText: { color: colors.danger, fontWeight: '600' },
-  productPicker: { maxHeight: 160, borderWidth: 1, borderColor: colors.border, borderRadius: 8 },
-  productOption: { minHeight: spacing.touchTarget, padding: spacing.sm, borderBottomWidth: 1, borderColor: colors.border, justifyContent: 'center' },
-  productOptionActive: { backgroundColor: colors.primaryTint },
-  productOptionName: { color: colors.text, fontSize: 14, fontWeight: '600' },
-  directionRow: { flexDirection: 'row', gap: spacing.sm },
-  directionButton: { minHeight: spacing.touchTarget, flex: 1, borderWidth: 1, borderColor: colors.border, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  directionButtonActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-  directionText: { color: colors.textSecondary, fontWeight: '600' },
-  directionTextActive: { color: colors.white },
-  modalShade: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#0007' },
-  modalCard: { maxHeight: '90%', backgroundColor: colors.surface, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: spacing.xl, gap: spacing.sm },
-  modalTitle: { fontSize: 22, fontWeight: '700', color: colors.text },
-  modalHint: { fontSize: 13, color: colors.textSecondary, marginBottom: spacing.sm },
+const helperStyles = StyleSheet.create({
   field: { marginBottom: spacing.md, gap: spacing.xs },
-  fieldLabel: { fontSize: 13, fontWeight: '600', color: colors.text },
-  input: { minHeight: spacing.touchTarget, borderWidth: 1, borderColor: colors.borderDark, borderRadius: 8, paddingHorizontal: spacing.md, fontSize: 16, color: colors.text, backgroundColor: colors.white },
-  actions: { flexDirection: 'row', gap: spacing.sm, paddingTop: spacing.sm },
-  actionButton: { flex: 1 },
-  fieldHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  quickAddCategoryBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
+  fieldLabel: { fontSize: 13, fontWeight: '600' },
+  input: {
+    minHeight: spacing.touchTarget,
     borderWidth: 1,
-    gap: 3,
-  },
-  quickAddCategoryBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  quickCatOverlay: {
-    zIndex: 999,
-    elevation: 20,
-    backgroundColor: 'rgba(0,0,0,0.65)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: spacing.lg,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-  },
-  quickCatCard: {
-    width: '100%',
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: spacing.lg,
-    gap: spacing.sm,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.25,
-    shadowRadius: 10,
-    elevation: 10,
-  },
-  quickCatHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  quickCatIconBadge: {
-    width: 32,
-    height: 32,
     borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+    fontSize: 16,
   },
-  quickCatTitle: {
-    fontSize: 17,
-    fontWeight: '700',
-  },
-  quickCatHint: {
-    fontSize: 12,
-    marginBottom: spacing.xs,
-  },
-  quickCatActionRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    marginTop: spacing.xs,
-  },
-
-  // Product Details Bottom Sheet Modal
-  sheetOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
-    justifyContent: 'flex-end',
-  },
-  sheetBackdrop: {
-    ...StyleSheet.absoluteFill,
-  },
-  detailsSheetContainer: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    paddingTop: 10,
-    paddingHorizontal: spacing.lg,
-    paddingBottom: Platform.OS === 'ios' ? 36 : 24,
-    maxHeight: '85%',
-  },
-  sheetDragHandle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    alignSelf: 'center',
-    marginBottom: 12,
-  },
-  detailsHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: spacing.md,
-  },
-  detailsAvatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: spacing.md,
+  purchaseCard: {
     borderWidth: 1,
-    borderColor: '#BFDBFE',
-  },
-  detailsAvatarText: {
-    fontSize: 20,
-    fontWeight: '800',
-  },
-  detailsTitle: {
-    fontSize: 17,
-    fontWeight: '700',
-  },
-  detailsSubtitle: {
-    fontSize: 13,
-    marginTop: 2,
-  },
-  detailsCloseBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  detailsScrollContent: {
-    gap: spacing.sm,
-    paddingBottom: spacing.sm,
-  },
-  detailsSectionCard: {
-    borderRadius: 14,
-    padding: spacing.md,
-    borderWidth: 1,
+    borderRadius: 12,
+    padding: spacing.lg,
     gap: spacing.xs,
+    marginBottom: spacing.sm,
   },
-  detailsSectionTitle: {
-    fontSize: 11,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginBottom: 4,
-  },
-  detailsPricingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-    paddingVertical: 4,
-  },
-  pricingItem: {
-    alignItems: 'center',
-    flex: 1,
-  },
-  pricingItemLabel: {
-    fontSize: 11,
-    fontWeight: '600',
-    marginBottom: 2,
-  },
-  pricingItemValue: {
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  pricingDivider: {
-    width: 1,
-    height: 28,
-  },
-  detailsInfoRow: {
+  purchaseTop: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 5,
+    gap: spacing.md,
   },
-  detailsInfoItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  detailsInfoLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  detailsInfoValue: {
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  detailsActionsRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    paddingTop: spacing.md,
-    borderTopWidth: 1,
-    marginTop: spacing.xs,
-  },
-  detailsActionBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    height: 46,
-    borderRadius: 12,
-    borderWidth: 1,
-  },
-  detailsActionBtnPrimary: {
-    borderWidth: 0,
-  },
-  detailsActionBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
-  },
+  purchaseTitle: { fontSize: 15, fontWeight: '700', flex: 1 },
+  purchasePrice: { fontSize: 16, fontWeight: '800' },
+  purchaseMeta: { fontSize: 12, marginTop: 2 },
 });
+
+const createStyles = (colors: ThemeColors, isDark: boolean) =>
+  StyleSheet.create({
+    safeArea: { flex: 1, backgroundColor: colors.background },
+    addBtn: {
+      minHeight: spacing.touchTarget,
+      paddingHorizontal: 14,
+      backgroundColor: colors.accent,
+      borderRadius: 10,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      ...shadows.sm,
+    },
+    addBtnText: { fontSize: 13, fontWeight: '700', color: colors.white },
+    segmentsWrapper: {
+      paddingTop: 10,
+      paddingBottom: 8,
+      backgroundColor: colors.surface,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.border,
+    },
+    segments: {
+      flexDirection: 'row',
+      gap: 8,
+      paddingHorizontal: spacing.lg,
+    },
+    segment: {
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+      borderRadius: 10,
+      backgroundColor: colors.backgroundSecondary,
+      borderWidth: 1,
+      borderColor: 'transparent',
+      alignItems: 'center',
+      justifyContent: 'center',
+      minHeight: spacing.touchTarget,
+    },
+    segmentActive: {
+      backgroundColor: colors.accent,
+      borderColor: colors.accent,
+    },
+    segmentText: { fontSize: 13, fontWeight: '600', color: colors.textSecondary },
+    segmentTextActive: { color: colors.white, fontWeight: '700' },
+    categoryFilterRow: {
+      paddingHorizontal: spacing.lg,
+      paddingTop: 12,
+      paddingBottom: 8,
+    },
+    categoryChips: { gap: 8 },
+    addCatChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      borderRadius: 20,
+      backgroundColor: colors.primaryTint,
+      borderWidth: 1,
+      borderColor: isDark ? 'rgba(59, 130, 246, 0.4)' : '#BFDBFE',
+      minHeight: 42,
+    },
+    addCatChipText: { fontSize: 12, fontWeight: '700', color: colors.accent },
+    catFilterChip: {
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+      borderRadius: 20,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      minHeight: 42,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    catFilterChipActive: { backgroundColor: colors.accent, borderColor: colors.accent },
+    catFilterChipText: { fontSize: 12, fontWeight: '600', color: colors.textSecondary },
+    catFilterChipTextActive: { color: colors.white, fontWeight: '700' },
+    catFormChip: {
+      paddingHorizontal: spacing.md,
+      paddingVertical: 8,
+      borderRadius: 8,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      marginRight: spacing.xs,
+    },
+    catFormChipActive: { backgroundColor: colors.accent, borderColor: colors.accent },
+    catFormChipText: { fontSize: 13, fontWeight: '600', color: colors.textSecondary },
+    catFormChipTextActive: { color: colors.white },
+    searchRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      marginHorizontal: spacing.lg,
+      marginBottom: spacing.sm,
+      gap: spacing.sm,
+    },
+    searchContainer: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 8,
+      minHeight: 44,
+      paddingHorizontal: spacing.md,
+    },
+    searchIcon: {
+      marginRight: 6,
+    },
+    searchInput: {
+      flex: 1,
+      fontSize: 14,
+      color: colors.text,
+    },
+    searchScannerBtn: {
+      width: 44,
+      height: 44,
+      borderRadius: 8,
+      borderWidth: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    barcodeInputRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
+    barcodeTextInput: {
+      flex: 1,
+    },
+    barcodeScanBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      height: spacing.touchTarget,
+      paddingHorizontal: 16,
+      borderRadius: 8,
+      justifyContent: 'center',
+    },
+    barcodeScanBtnText: {
+      color: colors.white,
+      fontWeight: '700',
+      fontSize: 13,
+    },
+    list: { paddingHorizontal: spacing.lg, paddingBottom: 100, gap: spacing.sm },
+    emptyList: { flexGrow: 1 },
+    productCard: {
+      backgroundColor: colors.surface,
+      borderColor: colors.border,
+      borderWidth: 1,
+      borderRadius: 16,
+      padding: spacing.md,
+      gap: spacing.sm,
+      ...shadows.card,
+    },
+    productTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+    productAvatarCircle: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      backgroundColor: colors.primaryTint,
+      borderWidth: 1,
+      borderColor: isDark ? 'rgba(59, 130, 246, 0.4)' : '#BFDBFE',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    productAvatarText: { fontSize: 18, fontWeight: '800', color: colors.accent },
+    productName: { fontSize: 15, fontWeight: '700', color: colors.text },
+    categoryBadge: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: colors.textSecondary,
+      paddingHorizontal: 7,
+      paddingVertical: 2,
+      borderRadius: 6,
+      overflow: 'hidden',
+      marginTop: 2,
+    },
+    productPrice: { fontSize: 16, fontWeight: '800', color: colors.accent },
+    productMeta: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
+    productBottomRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      borderTopWidth: 1,
+      borderTopColor: colors.border,
+      paddingTop: spacing.xs,
+    },
+    stockStatusBadge: {
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 8,
+    },
+    stockOkBadge: { backgroundColor: colors.successLight },
+    stockLowBadge: { backgroundColor: colors.warningLight },
+    stockOutBadge: { backgroundColor: colors.dangerLight },
+    stockStatusText: { fontSize: 11, fontWeight: '700' },
+    stockOkText: { color: colors.successDark },
+    stockLowText: { color: colors.warningDark },
+    stockOutText: { color: colors.dangerDark },
+    cardActionsRow: { flexDirection: 'row', gap: spacing.xs },
+    cardActionBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 8,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.backgroundSecondary,
+    },
+    cardActionBtnText: { fontSize: 12, fontWeight: '700', color: colors.text },
+    movementPane: { flex: 1 },
+    newAdjustment: { marginHorizontal: spacing.lg, marginBottom: spacing.sm },
+    movementCard: {
+      backgroundColor: colors.surface,
+      borderColor: colors.border,
+      borderWidth: 1,
+      borderRadius: 12,
+      padding: spacing.lg,
+      gap: spacing.xs,
+    },
+    movementTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
+    movementQuantity: { color: isDark ? colors.successDark : colors.primary, fontSize: 15, fontWeight: '700' },
+    movementNegative: { color: isDark ? colors.dangerDark : colors.danger },
+    movementNote: { color: colors.textSecondary, fontSize: 13 },
+    purchaseActions: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md },
+    purchaseAction: { flex: 1 },
+    sectionTitle: { fontSize: 16, fontWeight: '700', color: colors.text, marginTop: spacing.md, marginBottom: spacing.sm },
+    sectionHint: { color: colors.textSecondary, fontSize: 13, paddingVertical: spacing.sm },
+    purchaseCard: {
+      backgroundColor: colors.surface,
+      borderColor: colors.border,
+      borderWidth: 1,
+      borderRadius: 12,
+      padding: spacing.lg,
+      gap: spacing.xs,
+      marginBottom: spacing.sm,
+    },
+    addLineButton: { marginBottom: spacing.md },
+    lineRow: {
+      minHeight: spacing.touchTarget,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
+      borderBottomWidth: 1,
+      borderColor: colors.border,
+    },
+    lineText: { flex: 1, color: colors.text, fontSize: 13 },
+    removeLine: { minHeight: spacing.touchTarget, justifyContent: 'center', paddingHorizontal: spacing.sm },
+    removeLineText: { color: isDark ? colors.dangerDark : colors.danger, fontWeight: '600' },
+    productPicker: {
+      maxHeight: 160,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 8,
+      backgroundColor: colors.background,
+    },
+    productOption: {
+      minHeight: spacing.touchTarget,
+      padding: spacing.sm,
+      borderBottomWidth: 1,
+      borderColor: colors.border,
+      justifyContent: 'center',
+    },
+    productOptionActive: { backgroundColor: colors.primaryTint },
+    productOptionName: { color: colors.text, fontSize: 14, fontWeight: '600' },
+    directionRow: { flexDirection: 'row', gap: spacing.sm },
+    directionButton: {
+      minHeight: spacing.touchTarget,
+      flex: 1,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.backgroundSecondary,
+      borderRadius: 8,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    directionButtonActive: {
+      backgroundColor: isDark ? colors.accent : colors.primary,
+      borderColor: isDark ? colors.accent : colors.primary,
+    },
+    directionText: { color: colors.textSecondary, fontWeight: '600' },
+    directionTextActive: { color: colors.white },
+    modalShade: {
+      flex: 1,
+      justifyContent: 'flex-end',
+      backgroundColor: isDark ? 'rgba(0, 0, 0, 0.72)' : 'rgba(0, 0, 0, 0.45)',
+    },
+    modalCard: {
+      maxHeight: '90%',
+      backgroundColor: colors.surface,
+      borderTopLeftRadius: 20,
+      borderTopRightRadius: 20,
+      borderTopWidth: isDark ? 1 : 0,
+      borderColor: colors.border,
+      padding: spacing.xl,
+      gap: spacing.sm,
+    },
+    modalTitle: { fontSize: 22, fontWeight: '700', color: colors.text },
+    modalHint: { fontSize: 13, color: colors.textSecondary, marginBottom: spacing.sm },
+    field: { marginBottom: spacing.md, gap: spacing.xs },
+    fieldLabel: { fontSize: 13, fontWeight: '600', color: colors.textSecondary },
+    input: {
+      minHeight: spacing.touchTarget,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 8,
+      paddingHorizontal: spacing.md,
+      fontSize: 16,
+      color: colors.text,
+      backgroundColor: colors.background,
+    },
+    actions: { flexDirection: 'row', gap: spacing.sm, paddingTop: spacing.sm },
+    actionButton: { flex: 1 },
+    fieldHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    quickAddCategoryBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 6,
+      borderWidth: 1,
+      gap: 3,
+    },
+    quickAddCategoryBtnText: {
+      fontSize: 12,
+      fontWeight: '700',
+    },
+    quickCatOverlay: {
+      zIndex: 999,
+      elevation: 20,
+      backgroundColor: isDark ? 'rgba(0, 0, 0, 0.75)' : 'rgba(0, 0, 0, 0.65)',
+      justifyContent: 'center',
+      alignItems: 'center',
+      padding: spacing.lg,
+      borderTopLeftRadius: 20,
+      borderTopRightRadius: 20,
+    },
+    quickCatCard: {
+      width: '100%',
+      borderRadius: 16,
+      borderWidth: 1,
+      padding: spacing.lg,
+      gap: spacing.sm,
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 6 },
+      shadowOpacity: 0.25,
+      shadowRadius: 10,
+      elevation: 10,
+    },
+    quickCatHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    quickCatIconBadge: {
+      width: 32,
+      height: 32,
+      borderRadius: 8,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    quickCatTitle: {
+      fontSize: 17,
+      fontWeight: '700',
+    },
+    quickCatHint: {
+      fontSize: 12,
+      marginBottom: spacing.xs,
+    },
+    quickCatActionRow: {
+      flexDirection: 'row',
+      gap: spacing.sm,
+      marginTop: spacing.xs,
+    },
+
+    // Product Details Bottom Sheet Modal
+    sheetOverlay: {
+      flex: 1,
+      backgroundColor: isDark ? 'rgba(0, 0, 0, 0.72)' : 'rgba(0, 0, 0, 0.45)',
+      justifyContent: 'flex-end',
+    },
+    sheetBackdrop: {
+      ...StyleSheet.absoluteFill,
+    },
+    detailsSheetContainer: {
+      borderTopLeftRadius: 24,
+      borderTopRightRadius: 24,
+      borderTopWidth: isDark ? 1 : 0,
+      borderColor: colors.border,
+      paddingTop: 10,
+      paddingHorizontal: spacing.lg,
+      paddingBottom: Platform.OS === 'ios' ? 36 : 24,
+      maxHeight: '85%',
+    },
+    sheetDragHandle: {
+      width: 36,
+      height: 4,
+      borderRadius: 2,
+      alignSelf: 'center',
+      marginBottom: 12,
+    },
+    detailsHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      marginBottom: spacing.md,
+    },
+    detailsAvatar: {
+      width: 48,
+      height: 48,
+      borderRadius: 24,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginRight: spacing.md,
+      borderWidth: 1,
+      borderColor: isDark ? 'rgba(59, 130, 246, 0.4)' : '#BFDBFE',
+    },
+    detailsAvatarText: {
+      fontSize: 20,
+      fontWeight: '800',
+    },
+    detailsTitle: {
+      fontSize: 17,
+      fontWeight: '700',
+    },
+    detailsSubtitle: {
+      fontSize: 13,
+      marginTop: 2,
+    },
+    detailsCloseBtn: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      borderWidth: isDark ? 1 : 0,
+      borderColor: colors.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    detailsScrollContent: {
+      gap: spacing.sm,
+      paddingBottom: spacing.sm,
+    },
+    detailsSectionCard: {
+      borderRadius: 14,
+      padding: spacing.md,
+      borderWidth: 1,
+      gap: spacing.xs,
+    },
+    detailsSectionTitle: {
+      fontSize: 11,
+      fontWeight: '700',
+      textTransform: 'uppercase',
+      letterSpacing: 0.5,
+      marginBottom: 4,
+    },
+    detailsPricingRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-around',
+      paddingVertical: 4,
+    },
+    pricingItem: {
+      alignItems: 'center',
+      flex: 1,
+    },
+    pricingItemLabel: {
+      fontSize: 11,
+      fontWeight: '600',
+      marginBottom: 2,
+    },
+    pricingItemValue: {
+      fontSize: 14,
+      fontWeight: '800',
+    },
+    pricingDivider: {
+      width: 1,
+      height: 28,
+    },
+    detailsInfoRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingVertical: 5,
+    },
+    detailsInfoItem: {
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
+    detailsInfoLabel: {
+      fontSize: 13,
+      fontWeight: '600',
+    },
+    detailsInfoValue: {
+      fontSize: 13,
+      fontWeight: '700',
+    },
+    detailsActionsRow: {
+      flexDirection: 'row',
+      gap: spacing.sm,
+      paddingTop: spacing.md,
+      borderTopWidth: 1,
+      marginTop: spacing.xs,
+    },
+    detailsActionBtn: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      height: 46,
+      borderRadius: 12,
+      borderWidth: 1,
+    },
+    detailsActionBtnPrimary: {
+      borderWidth: 0,
+    },
+    detailsActionBtnText: {
+      fontSize: 14,
+      fontWeight: '700',
+    },
+  });

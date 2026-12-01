@@ -1,6 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
-  Alert,
   FlatList,
   Modal,
   Platform,
@@ -18,9 +17,10 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useDb } from '../_layout';
 import type { Payment, PaymentMethod, Sale, SaleItem } from '../../src/db/types';
 import type { Refund } from '../../src/db/repositories/RefundRepository';
-import { colors, spacing, shadows } from '../../src/ui/theme';
+import { spacing, shadows, type ThemeColors } from '../../src/ui/theme';
 import { useTheme } from '../../src/ui/ThemeContext';
 import { useLanguage } from '../../src/i18n/LanguageContext';
+import { useNotification } from '../../src/ui/NotificationContext';
 import { Header } from '../../src/ui/components/Header';
 import { EmptyState } from '../../src/ui/components/EmptyState';
 import { Button } from '../../src/ui/components/Button';
@@ -47,6 +47,8 @@ export default function SalesScreen() {
   const db = useDb();
   const { colors, isDark } = useTheme();
   const { t, language } = useLanguage();
+  const { showToast, showDialog } = useNotification();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
   const [history, setHistory] = useState<SaleHistoryRow[]>([]);
   const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
@@ -100,11 +102,11 @@ export default function SalesScreen() {
       setManagerPin(cfg.manager_pin || '');
       setRequireRefundPin(cfg.require_refund_pin === '1');
     } catch (e) {
-      Alert.alert('Sales could not load', e instanceof Error ? e.message : String(e));
+      showToast({ type: 'error', title: 'Sales Could Not Load', message: e instanceof Error ? e.message : String(e) });
     } finally {
       setRefreshing(false);
     }
-  }, [db]);
+  }, [db, showToast]);
 
   useFocusEffect(useCallback(() => { load().catch(() => undefined); }, [load]));
 
@@ -139,7 +141,7 @@ export default function SalesScreen() {
       setRefunds(refs);
       setDetailOpen(true);
     } catch (e) {
-      Alert.alert('Sale could not open', e instanceof Error ? e.message : String(e));
+      showToast({ type: 'error', title: 'Sale Could Not Open', message: e instanceof Error ? e.message : String(e) });
     }
   };
 
@@ -185,7 +187,11 @@ export default function SalesScreen() {
 
       await Share.share({ message: receipt, title: `Receipt ${selectedSale.invoice_number}` });
     } catch (e) {
-      Alert.alert('Receipt could not be shared', e instanceof Error ? e.message : String(e));
+      showDialog({
+        type: 'error',
+        title: 'Share Failed',
+        message: e instanceof Error ? e.message : String(e),
+      });
     }
   };
 
@@ -219,7 +225,11 @@ export default function SalesScreen() {
       setMonospaceText(formatted);
       setPreviewOpen(true);
     } catch (e) {
-      Alert.alert('Preview Error', e instanceof Error ? e.message : 'Could not generate preview');
+      showDialog({
+        type: 'error',
+        title: 'Preview Error',
+        message: e instanceof Error ? e.message : 'Could not generate preview',
+      });
     }
   };
 
@@ -265,14 +275,22 @@ export default function SalesScreen() {
         setRefundOpen(false);
         setDetailOpen(false);
         await load();
-        Alert.alert('Refund complete', `Recorded full refund ${result.invoice_number} for ${money(result.total_cents)}.`);
+        showToast({
+          type: 'success',
+          title: 'Refund Complete',
+          message: `Recorded full refund ${result.invoice_number} for ${money(result.total_cents)}.`,
+        });
       } else {
         const returnLines = Object.entries(partialQuantities)
           .filter(([, qtyMilli]) => qtyMilli > 0)
           .map(([sale_item_id, quantity_milli]) => ({ sale_item_id, quantity_milli }));
 
         if (!returnLines.length) {
-          Alert.alert('No items selected', 'Choose at least one item quantity to return.');
+          showDialog({
+            type: 'warning',
+            title: 'No Items Selected',
+            message: 'Choose at least one item quantity to return.',
+          });
           setRefundSaving(false);
           return;
         }
@@ -281,10 +299,18 @@ export default function SalesScreen() {
         setRefundOpen(false);
         setDetailOpen(false);
         await load();
-        Alert.alert('Return processed', `Recorded partial return ${result.invoice_number} for ${money(result.total_cents)}.`);
+        showToast({
+          type: 'success',
+          title: 'Return Processed',
+          message: `Recorded partial return ${result.invoice_number} for ${money(result.total_cents)}.`,
+        });
       }
     } catch (e) {
-      Alert.alert('Refund failed', e instanceof Error ? e.message : String(e));
+      showDialog({
+        type: 'error',
+        title: 'Refund Failed',
+        message: e instanceof Error ? e.message : String(e),
+      });
     } finally {
       setRefundSaving(false);
     }
@@ -294,7 +320,11 @@ export default function SalesScreen() {
     if (refundMode === 'partial') {
       const returnLines = Object.entries(partialQuantities).filter(([, qtyMilli]) => qtyMilli > 0);
       if (!returnLines.length) {
-        Alert.alert('No items selected', 'Choose at least one item quantity to return.');
+        showDialog({
+          type: 'warning',
+          title: 'No Items Selected',
+          message: 'Choose at least one item quantity to return.',
+        });
         return;
       }
     }
@@ -309,7 +339,11 @@ export default function SalesScreen() {
 
   const verifyAndProceedRefund = async () => {
     if (enteredPin.trim() !== managerPin.trim()) {
-      Alert.alert('Authorization Failed', 'Incorrect Manager PIN. Refund not authorized.');
+      showDialog({
+        type: 'error',
+        title: 'Authorization Failed',
+        message: 'Incorrect Manager PIN. Refund not authorized.',
+      });
       return;
     }
     setPinModalVisible(false);
@@ -672,113 +706,220 @@ export default function SalesScreen() {
 function ReceiptValue(props: { label: string; value: number; emphasized?: boolean }) {
   const { colors } = useTheme();
   return (
-    <View style={styles.receiptValueRow}>
-      <Text style={[styles.receiptLabel, { color: colors.textSecondary }, props.emphasized && { color: colors.text, fontWeight: '700', fontSize: 15 }]}>{props.label}</Text>
-      <Text style={[styles.receiptAmount, { color: colors.text }, props.emphasized && { color: colors.accent, fontWeight: '800', fontSize: 16 }]}>{money(props.value)}</Text>
+    <View style={receiptValueStyles.row}>
+      <Text
+        style={[
+          receiptValueStyles.label,
+          { color: colors.textSecondary },
+          props.emphasized && { color: colors.text, fontWeight: '700', fontSize: 15 },
+        ]}
+      >
+        {props.label}
+      </Text>
+      <Text
+        style={[
+          receiptValueStyles.amount,
+          { color: colors.text },
+          props.emphasized && { color: colors.accent, fontWeight: '800', fontSize: 16 },
+        ]}
+      >
+        {money(props.value)}
+      </Text>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: colors.background },
-  searchRow: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.xs },
-  searchContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 12,
-    paddingHorizontal: spacing.md,
-    height: 44,
-    ...shadows.sm,
-  },
-  searchIcon: { marginRight: spacing.sm },
-  searchInput: { flex: 1, fontSize: 14, color: colors.text },
-  filterRow: { flexDirection: 'row', paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, gap: spacing.sm },
-  filterChip: { flex: 1, paddingHorizontal: spacing.sm, borderRadius: 24, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, justifyContent: 'center', alignItems: 'center', minHeight: 38 },
-  filterChipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-  filterText: { fontSize: 13, fontWeight: '600', color: colors.textSecondary },
-  filterTextActive: { color: colors.white, fontWeight: '700' },
-  salesList: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, gap: spacing.sm, paddingBottom: 110 },
-  emptyList: { flexGrow: 1 },
-  saleCard: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 16,
-    padding: spacing.lg,
-    gap: spacing.md,
-    ...shadows.card,
-  },
-  saleTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  invoiceBadgeRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, flex: 1 },
-  saleIconBubble: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: colors.backgroundSecondary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  saleTitleGroup: { flex: 1 },
-  invoice: { fontSize: 15, fontWeight: '800', color: colors.primary },
-  saleDate: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
-  saleTotal: { fontSize: 16, fontWeight: '800', color: colors.accent },
-  saleBottom: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    paddingTop: spacing.sm,
-  },
-  saleMeta: { fontSize: 12, color: colors.textSecondary, fontWeight: '500' },
-  statusTag: {
-    backgroundColor: colors.successLight,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 8,
-  },
-  statusTagRefunded: { backgroundColor: colors.dangerLight },
-  statusTagPartial: { backgroundColor: colors.warningLight },
-  statusTagText: { fontSize: 11, fontWeight: '700', color: colors.successDark, textTransform: 'uppercase' },
-  statusTagTextRefunded: { color: colors.dangerDark },
-  statusTagTextPartial: { color: colors.warningDark },
-  saleStatus: { fontSize: 13, fontWeight: '600', color: colors.accent },
-  modalShade: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#0007' },
-  modalCard: { maxHeight: '90%', backgroundColor: colors.surface, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: spacing.xl, gap: spacing.sm },
-  modalHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
-  modalTitle: { fontSize: 20, fontWeight: '700', color: colors.primary },
-  modalHint: { fontSize: 12, color: colors.textSecondary, marginBottom: spacing.xs },
-  previewBtn: { paddingHorizontal: spacing.sm, paddingVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: colors.borderDark },
-  previewBtnText: { fontSize: 12, fontWeight: '600', color: colors.primary },
-  itemList: { maxHeight: 180, marginVertical: spacing.xs },
-  itemRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: spacing.xs, borderBottomWidth: 1, borderColor: colors.border },
-  itemDescription: { flex: 1 },
-  itemName: { fontSize: 14, fontWeight: '600', color: colors.text },
-  itemTotal: { fontSize: 14, fontWeight: '600', color: colors.text },
-  receiptTotals: { borderTopWidth: 1, borderColor: colors.border, paddingVertical: spacing.xs, gap: 2 },
-  receiptValueRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  receiptLabel: { fontSize: 13, color: colors.textSecondary },
-  receiptAmount: { fontSize: 13, color: colors.text },
-  receiptEmphasis: { fontWeight: '700', color: colors.accent, fontSize: 15 },
-  paymentHeading: { fontSize: 13, fontWeight: '700', color: colors.textSecondary, textTransform: 'uppercase', marginTop: spacing.xs },
-  paymentRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 2 },
-  refundNote: { fontSize: 12, color: colors.danger, fontWeight: '500', marginTop: 2 },
-  modalActions: { flexDirection: 'row', gap: spacing.sm, paddingTop: spacing.xs },
-  modalButton: { flex: 1 },
-  refundMethods: { flexDirection: 'row', gap: spacing.xs, marginVertical: spacing.xs },
-  refundMethod: { flex: 1, minHeight: spacing.touchTarget, borderWidth: 1, borderColor: colors.border, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  refundMethodActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-  refundMethodText: { fontSize: 13, fontWeight: '600', color: colors.textSecondary },
-  refundMethodTextActive: { color: colors.white },
-  reasonInput: { minHeight: spacing.touchTarget, borderWidth: 1, borderColor: colors.border, borderRadius: 8, paddingHorizontal: spacing.md, fontSize: 14, color: colors.text, backgroundColor: colors.background },
-  thermalPaper: { backgroundColor: '#fefefe', borderWidth: 1, borderColor: '#ccc', borderRadius: 8, padding: spacing.md, maxHeight: 300, marginVertical: spacing.sm },
-  thermalText: { fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 12, color: '#111', lineHeight: 16 },
-  partialRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: spacing.xs, borderBottomWidth: 1, borderColor: colors.border },
-  partialControls: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  qtyBtn: { width: 32, height: 32, borderRadius: 16, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
-  qtyText: { fontSize: 16, fontWeight: '600', color: colors.primary },
-  qty: { minWidth: 24, textAlign: 'center', fontWeight: '600', fontSize: 14 },
+const receiptValueStyles = StyleSheet.create({
+  row: { flexDirection: 'row', justifyContent: 'space-between' },
+  label: { fontSize: 13 },
+  amount: { fontSize: 13 },
 });
+
+const createStyles = (colors: ThemeColors, isDark: boolean) =>
+  StyleSheet.create({
+    safeArea: { flex: 1, backgroundColor: colors.background },
+    searchRow: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.xs },
+    searchContainer: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 12,
+      paddingHorizontal: spacing.md,
+      height: 44,
+      ...shadows.sm,
+    },
+    searchIcon: { marginRight: spacing.sm },
+    searchInput: { flex: 1, fontSize: 14, color: colors.text },
+    filterRow: { flexDirection: 'row', paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, gap: spacing.sm },
+    filterChip: {
+      flex: 1,
+      paddingHorizontal: spacing.sm,
+      borderRadius: 24,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      justifyContent: 'center',
+      alignItems: 'center',
+      minHeight: 38,
+    },
+    filterChipActive: { backgroundColor: colors.accent, borderColor: colors.accent },
+    filterText: { fontSize: 13, fontWeight: '600', color: colors.textSecondary },
+    filterTextActive: { color: colors.white, fontWeight: '700' },
+    salesList: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, gap: spacing.sm, paddingBottom: 110 },
+    emptyList: { flexGrow: 1 },
+    saleCard: {
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 16,
+      padding: spacing.lg,
+      gap: spacing.md,
+      ...shadows.card,
+    },
+    saleTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    invoiceBadgeRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, flex: 1 },
+    saleIconBubble: {
+      width: 38,
+      height: 38,
+      borderRadius: 19,
+      backgroundColor: colors.backgroundSecondary,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    saleTitleGroup: { flex: 1 },
+    invoice: { fontSize: 15, fontWeight: '800', color: colors.text },
+    saleDate: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
+    saleTotal: { fontSize: 16, fontWeight: '800', color: colors.accent },
+    saleBottom: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      borderTopWidth: 1,
+      borderTopColor: colors.border,
+      paddingTop: spacing.sm,
+    },
+    saleMeta: { fontSize: 12, color: colors.textSecondary, fontWeight: '500' },
+    statusTag: {
+      backgroundColor: colors.successLight,
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+      borderRadius: 8,
+    },
+    statusTagRefunded: { backgroundColor: colors.dangerLight },
+    statusTagPartial: { backgroundColor: colors.warningLight },
+    statusTagText: { fontSize: 11, fontWeight: '700', color: colors.successDark, textTransform: 'uppercase' },
+    statusTagTextRefunded: { color: colors.dangerDark },
+    statusTagTextPartial: { color: colors.warningDark },
+    saleStatus: { fontSize: 13, fontWeight: '600', color: colors.accent },
+    modalShade: {
+      flex: 1,
+      justifyContent: 'flex-end',
+      backgroundColor: isDark ? 'rgba(0, 0, 0, 0.72)' : 'rgba(0, 0, 0, 0.45)',
+    },
+    modalCard: {
+      maxHeight: '90%',
+      backgroundColor: colors.surface,
+      borderTopLeftRadius: 20,
+      borderTopRightRadius: 20,
+      borderTopWidth: isDark ? 1 : 0,
+      borderColor: colors.border,
+      padding: spacing.xl,
+      gap: spacing.sm,
+    },
+    modalHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+    modalTitle: { fontSize: 20, fontWeight: '700', color: colors.text },
+    modalHint: { fontSize: 12, color: colors.textSecondary, marginBottom: spacing.xs },
+    previewBtn: {
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 6,
+      borderRadius: 8,
+      borderWidth: 1,
+      borderColor: isDark ? colors.accent : colors.borderDark,
+      backgroundColor: isDark ? colors.primaryTint : 'transparent',
+    },
+    previewBtnText: { fontSize: 12, fontWeight: '600', color: colors.accent },
+    itemList: { maxHeight: 180, marginVertical: spacing.xs },
+    itemRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingVertical: spacing.xs,
+      borderBottomWidth: 1,
+      borderColor: colors.border,
+    },
+    itemDescription: { flex: 1 },
+    itemName: { fontSize: 14, fontWeight: '600', color: colors.text },
+    itemTotal: { fontSize: 14, fontWeight: '600', color: colors.text },
+    receiptTotals: { borderTopWidth: 1, borderColor: colors.border, paddingVertical: spacing.xs, gap: 2 },
+    paymentHeading: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.textSecondary,
+      textTransform: 'uppercase',
+      marginTop: spacing.xs,
+    },
+    paymentRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 2 },
+    refundNote: { fontSize: 12, color: isDark ? colors.dangerDark : colors.danger, fontWeight: '500', marginTop: 2 },
+    modalActions: { flexDirection: 'row', gap: spacing.sm, paddingTop: spacing.xs },
+    modalButton: { flex: 1 },
+    refundMethods: { flexDirection: 'row', gap: spacing.xs, marginVertical: spacing.xs },
+    refundMethod: {
+      flex: 1,
+      minHeight: spacing.touchTarget,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 8,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    refundMethodActive: { backgroundColor: colors.accent, borderColor: colors.accent },
+    refundMethodText: { fontSize: 13, fontWeight: '600', color: colors.textSecondary },
+    refundMethodTextActive: { color: colors.white },
+    reasonInput: {
+      minHeight: spacing.touchTarget,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 8,
+      paddingHorizontal: spacing.md,
+      fontSize: 14,
+      color: colors.text,
+      backgroundColor: colors.background,
+    },
+    thermalPaper: {
+      backgroundColor: '#fefefe',
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 8,
+      padding: spacing.md,
+      maxHeight: 300,
+      marginVertical: spacing.sm,
+    },
+    thermalText: {
+      fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+      fontSize: 12,
+      color: '#111',
+      lineHeight: 16,
+    },
+    partialRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingVertical: spacing.xs,
+      borderBottomWidth: 1,
+      borderColor: colors.border,
+    },
+    partialControls: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+    qtyBtn: {
+      width: 32,
+      height: 32,
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: colors.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    qtyText: { fontSize: 16, fontWeight: '600', color: colors.text },
+    qty: { minWidth: 24, textAlign: 'center', fontWeight: '600', fontSize: 14, color: colors.text },
+  });

@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
-import { Appearance, ColorSchemeName } from 'react-native';
+import { Appearance, ColorSchemeName, StatusBar } from 'react-native';
 import { ThemeColors, lightColors, darkColors, getThemeColors } from './theme';
 import type { DatabaseService } from '../db/services/DatabaseService';
 
@@ -85,7 +85,12 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children, db }) =>
     [themePreference, activeTheme, colors, isDark, setThemePreference]
   );
 
-  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
+  return (
+    <ThemeContext.Provider value={value}>
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
+      {children}
+    </ThemeContext.Provider>
+  );
 };
 
 export function useTheme(): ThemeContextValue {

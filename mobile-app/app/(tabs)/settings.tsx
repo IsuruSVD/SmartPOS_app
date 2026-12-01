@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -7,16 +7,16 @@ import {
   TouchableOpacity,
   Modal,
   TextInput,
-  Alert,
   Share,
   Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from 'expo-router';
 import { useDb } from '../_layout';
-import { colors, spacing } from '../../src/ui/theme';
+import { spacing, type ThemeColors } from '../../src/ui/theme';
 import { useTheme } from '../../src/ui/ThemeContext';
 import { useLanguage } from '../../src/i18n/LanguageContext';
+import { useNotification } from '../../src/ui/NotificationContext';
 import { Header } from '../../src/ui/components/Header';
 import { Card } from '../../src/ui/components/Card';
 import { Badge } from '../../src/ui/components/Badge';
@@ -31,6 +31,8 @@ export default function SettingsScreen() {
   const db = useDb();
   const { colors, themePreference, setThemePreference, isDark } = useTheme();
   const { language, setLanguage, t } = useLanguage();
+  const { showToast, showDialog } = useNotification();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
 
   // Settings state
   const [storeName, setStoreName] = useState('TechknowLK Store');
@@ -113,9 +115,9 @@ export default function SettingsScreen() {
       setReceiptFooter(editReceiptFooter.trim());
       setTaxId(editTaxId.trim());
       setProfileModalVisible(false);
-      Alert.alert('Saved', 'Business profile has been updated.');
+      showToast({ type: 'success', title: 'Profile Saved', message: 'Business profile has been updated.' });
     } catch (e) {
-      Alert.alert('Error', e instanceof Error ? e.message : 'Failed to save profile');
+      showDialog({ type: 'error', title: 'Error', message: e instanceof Error ? e.message : 'Failed to save profile' });
     }
   };
 
@@ -130,9 +132,9 @@ export default function SettingsScreen() {
       await db.settings.set('tax_rate_bps', String(rate));
       setTaxRateBps(String(rate));
       setTaxModalVisible(false);
-      Alert.alert('Saved', `Tax rate set to ${(rate / 100).toFixed(2)}%.`);
+      showToast({ type: 'success', title: 'Tax Updated', message: `Tax rate set to ${(rate / 100).toFixed(2)}%.` });
     } catch (e) {
-      Alert.alert('Error', e instanceof Error ? e.message : 'Failed to save tax');
+      showDialog({ type: 'error', title: 'Error', message: e instanceof Error ? e.message : 'Failed to save tax' });
     }
   };
 
@@ -150,9 +152,9 @@ export default function SettingsScreen() {
       setManagerPin(pin);
       setRequireRefundPin(req);
       setPinModalVisible(false);
-      Alert.alert('Saved', pin ? 'Manager PIN set.' : 'Manager PIN cleared.');
+      showToast({ type: 'success', title: 'Security Updated', message: pin ? 'Manager PIN set.' : 'Manager PIN cleared.' });
     } catch (e) {
-      Alert.alert('Error', e instanceof Error ? e.message : 'Could not save PIN');
+      showDialog({ type: 'error', title: 'Error', message: e instanceof Error ? e.message : 'Could not save PIN' });
     }
   };
 
@@ -162,7 +164,7 @@ export default function SettingsScreen() {
       await db.settings.set('require_refund_pin', next);
       setRequireRefundPin(next);
     } catch (e) {
-      Alert.alert('Error', e instanceof Error ? e.message : 'Could not toggle setting');
+      showToast({ type: 'error', title: 'Error', message: e instanceof Error ? e.message : 'Could not toggle setting' });
     }
   };
 
@@ -186,11 +188,11 @@ export default function SettingsScreen() {
       const data = await db.getReport(start.toISOString(), end.toISOString());
       setReportData(data);
     } catch (e) {
-      Alert.alert('Report Error', e instanceof Error ? e.message : 'Could not generate report');
+      showDialog({ type: 'error', title: 'Report Error', message: e instanceof Error ? e.message : 'Could not generate report' });
     } finally {
       setReportLoading(false);
     }
-  }, [db]);
+  }, [db, showDialog]);
 
   const openReportsModal = () => {
     setReportsModalVisible(true);
@@ -205,7 +207,7 @@ export default function SettingsScreen() {
         message: text,
       });
     } catch (e) {
-      Alert.alert('Share Error', e instanceof Error ? e.message : 'Failed to share report');
+      showDialog({ type: 'error', title: 'Share Error', message: e instanceof Error ? e.message : 'Failed to share report' });
     }
   };
 
@@ -217,30 +219,32 @@ export default function SettingsScreen() {
         message: json,
       });
     } catch (e) {
-      Alert.alert('Export Error', e instanceof Error ? e.message : 'Failed to export backup');
+      showToast({ type: 'error', title: 'Export Error', message: e instanceof Error ? e.message : 'Failed to export backup' });
     }
   };
 
   const handleValidateBackup = () => {
     const trimmed = restoreJsonInput.trim();
     if (!trimmed) {
-      Alert.alert('Empty Input', 'Please paste JSON backup contents to validate.');
+      showDialog({ type: 'warning', title: 'Empty Input', message: 'Please paste JSON backup contents to validate.' });
       return;
     }
     const val = db.validateBackupJson(trimmed);
     setRestoreValidation(val);
     if (val.valid) {
-      Alert.alert(
-        'Backup Validated ✓',
-        `Version: ${val.version}\n` +
-        `Products: ${val.counts?.products}\n` +
-        `Categories: ${val.counts?.categories}\n` +
-        `Sales: ${val.counts?.sales}\n` +
-        `Stock Movements: ${val.counts?.stock_movements}\n\n` +
-        `Schema and foreign-key integrity confirmed.`
-      );
+      showDialog({
+        type: 'success',
+        title: 'Backup Validated',
+        message:
+          `Version: ${val.version}\n` +
+          `Products: ${val.counts?.products}\n` +
+          `Categories: ${val.counts?.categories}\n` +
+          `Sales: ${val.counts?.sales}\n` +
+          `Stock Movements: ${val.counts?.stock_movements}\n\n` +
+          `Schema and foreign-key integrity confirmed.`,
+      });
     } else {
-      Alert.alert('Validation Error ✗', val.error || 'Failed schema validation.');
+      showDialog({ type: 'error', title: 'Validation Error', message: val.error || 'Failed schema validation.' });
     }
   };
 
@@ -251,20 +255,25 @@ export default function SettingsScreen() {
       const val = db.validateBackupJson(json);
       setRestoreValidation(val);
     } catch (e) {
-      Alert.alert('Preview Error', e instanceof Error ? e.message : 'Failed to generate backup preview.');
+      showDialog({
+        type: 'error',
+        title: 'Preview Error',
+        message: e instanceof Error ? e.message : 'Failed to generate backup preview.',
+      });
     }
   };
 
   const executeRestore = async () => {
     if (!restoreValidation?.valid) {
-      Alert.alert('Validation Required', 'Please validate the backup schema first.');
+      showDialog({ type: 'warning', title: 'Validation Required', message: 'Please validate the backup schema first.' });
       return;
     }
 
-    Alert.alert(
-      '⚠️ Overwrite Local Database?',
-      `Restoring will replace all current database records with the backup (${restoreValidation.counts?.products} products, ${restoreValidation.counts?.sales} sales).\n\nAre you sure you want to proceed?`,
-      [
+    showDialog({
+      type: 'warning',
+      title: 'Overwrite Local Database?',
+      message: `Restoring will replace all current database records with the backup (${restoreValidation.counts?.products} products, ${restoreValidation.counts?.sales} sales).\n\nAre you sure you want to proceed?`,
+      buttons: [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Restore Now',
@@ -278,30 +287,37 @@ export default function SettingsScreen() {
               setRestoreModalVisible(false);
               setRestoreJsonInput('');
               setRestoreValidation(null);
-              Alert.alert(
-                'Restore Complete ✓',
-                `Successfully restored database!\n\n` +
-                `• Products: ${res.counts.products}\n` +
-                `• Categories: ${res.counts.categories}\n` +
-                `• Sales History: ${res.counts.sales}\n` +
-                `• Stock Movements: ${res.counts.stockMovements}\n` +
-                `• Payments: ${res.counts.payments}`
-              );
+              showDialog({
+                type: 'success',
+                title: 'Restore Complete',
+                message:
+                  `Successfully restored database!\n\n` +
+                  `• Products: ${res.counts.products}\n` +
+                  `• Categories: ${res.counts.categories}\n` +
+                  `• Sales History: ${res.counts.sales}\n` +
+                  `• Stock Movements: ${res.counts.stockMovements}\n` +
+                  `• Payments: ${res.counts.payments}`,
+              });
             } catch (err) {
               setIsRestoring(false);
-              Alert.alert('Restore Failed', err instanceof Error ? err.message : String(err));
+              showDialog({
+                type: 'error',
+                title: 'Restore Failed',
+                message: err instanceof Error ? err.message : String(err),
+              });
             }
           },
         },
-      ]
-    );
+      ],
+    });
   };
 
   const handleSeedDemoProducts = () => {
-    Alert.alert(
-      'Load 50 Test Products?',
-      'This will insert 50 Sri Lankan retail products across 6 departments (Beverages, Snacks, Dairy, Groceries, Bakery, Household) with opening inventory.',
-      [
+    showDialog({
+      type: 'info',
+      title: 'Load 50 Test Products?',
+      message: 'This will insert 50 Sri Lankan retail products across 6 departments (Beverages, Snacks, Dairy, Groceries, Bakery, Household) with opening inventory.',
+      buttons: [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Load 50 Products',
@@ -310,21 +326,26 @@ export default function SettingsScreen() {
             try {
               const res = await db.seedDemoData();
               await loadSettings();
-              Alert.alert('Demo Catalog Loaded', `Successfully added ${res.productsCount} products across ${res.categoriesCount} departments.`);
+              showToast({
+                type: 'success',
+                title: 'Demo Catalog Loaded',
+                message: `Added ${res.productsCount} products across ${res.categoriesCount} departments.`,
+              });
             } catch (e) {
-              Alert.alert('Seed Failed', String(e));
+              showToast({ type: 'error', title: 'Seed Failed', message: String(e) });
             }
           },
         },
-      ]
-    );
+      ],
+    });
   };
 
   const handleClearAllTestData = () => {
-    Alert.alert(
-      'Clear All Database Data?',
-      'Warning: This will permanently wipe all products, categories, inventory ledger, and sales history. Invoice numbering will reset to 1.',
-      [
+    showDialog({
+      type: 'error',
+      title: 'Clear All Database Data?',
+      message: 'Warning: This will permanently wipe all products, categories, inventory ledger, and sales history. Invoice numbering will reset to 1.',
+      buttons: [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Clear All Data',
@@ -333,14 +354,18 @@ export default function SettingsScreen() {
             try {
               await db.clearAllTestData();
               await loadSettings();
-              Alert.alert('Database Cleared', 'All test products, categories, and sales have been reset to a fresh state.');
+              showToast({
+                type: 'success',
+                title: 'Database Cleared',
+                message: 'All products, categories, and sales have been reset.',
+              });
             } catch (e) {
-              Alert.alert('Clear Failed', String(e));
+              showToast({ type: 'error', title: 'Clear Failed', message: String(e) });
             }
           },
         },
-      ]
-    );
+      ],
+    });
   };
 
   const taxPct = (parseInt(taxRateBps, 10) / 100).toFixed(2);
@@ -629,7 +654,7 @@ export default function SettingsScreen() {
             <View style={styles.divider} />
             <TouchableOpacity style={styles.row} onPress={handleClearAllTestData}>
               <View style={styles.infoCol}>
-                <Text style={[styles.itemTitle, { color: colors.danger }]}>Clear All Database Data</Text>
+                <Text style={[styles.itemTitle, { color: isDark ? colors.dangerDark : colors.danger }]}>Clear All Database Data</Text>
                 <Text style={styles.itemSub}>Permanently wipes all catalog, inventory, and sales history</Text>
               </View>
               <Badge label="Reset All" variant="danger" />
@@ -980,281 +1005,288 @@ export default function SettingsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  container: {
-    padding: spacing.lg,
-    gap: spacing.lg,
-  },
-  section: {
-    gap: spacing.sm,
-  },
-  sectionTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: colors.textSecondary,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  card: {
-    padding: spacing.md,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    minHeight: spacing.touchTarget,
-  },
-  infoCol: {
-    flex: 1,
-    marginRight: spacing.md,
-  },
-  itemTitle: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: colors.primary,
-  },
-  itemSub: {
-    fontSize: 12,
-    color: colors.textSecondary,
-    marginTop: 2,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: colors.border,
-    marginVertical: spacing.sm,
-  },
-  footer: {
-    alignItems: 'center',
-    marginTop: spacing.md,
-    marginBottom: spacing.xl,
-  },
-  footerText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.textSecondary,
-  },
-  footerSub: {
-    fontSize: 11,
-    color: colors.textMuted,
-    marginTop: 2,
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'center',
-    padding: spacing.lg,
-  },
-  modalContent: {
-    backgroundColor: colors.surface,
-    borderRadius: 12,
-    padding: spacing.lg,
-    maxHeight: '85%',
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: spacing.md,
-  },
-  modalTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: colors.primary,
-  },
-  modalSub: {
-    fontSize: 13,
-    color: colors.textSecondary,
-    marginTop: 4,
-    marginBottom: spacing.md,
-  },
-  modalForm: {
-    maxHeight: 320,
-  },
-  inputLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.textSecondary,
-    marginTop: spacing.sm,
-    marginBottom: 4,
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 8,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    fontSize: 15,
-    color: colors.text,
-    backgroundColor: colors.background,
-    minHeight: 44,
-  },
-  modalActions: {
-    flexDirection: 'row',
-    gap: spacing.md,
-    marginTop: spacing.lg,
-  },
-  actionBtn: {
-    flex: 1,
-  },
-  reportTabs: {
-    flexDirection: 'row',
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
-    gap: spacing.sm,
-    borderBottomWidth: 1,
-    borderColor: colors.border,
-  },
-  reportTab: {
-    flex: 1,
-    paddingVertical: spacing.sm,
-    alignItems: 'center',
-    borderRadius: 8,
-    backgroundColor: colors.surface,
-  },
-  reportTabActive: {
-    backgroundColor: colors.primary,
-  },
-  reportTabText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: colors.textSecondary,
-  },
-  reportTabTextActive: {
-    color: colors.white,
-  },
-  reportScroll: {
-    padding: spacing.lg,
-    gap: spacing.md,
-  },
-  reportGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.md,
-  },
-  reportCard: {
-    flexBasis: '47%',
-    flexGrow: 1,
-    padding: spacing.md,
-  },
-  reportCardLabel: {
-    fontSize: 12,
-    color: colors.textSecondary,
-    fontWeight: '500',
-  },
-  reportCardVal: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: colors.primary,
-    marginTop: 4,
-  },
-  reportCardSub: {
-    fontSize: 11,
-    color: colors.textMuted,
-    marginTop: 2,
-  },
-  reportSectionHeader: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: colors.primary,
-    marginTop: spacing.sm,
-  },
-  reportBtnRow: {
-    marginTop: spacing.md,
-  },
-  reportFooterClose: {
-    padding: spacing.lg,
-    borderTopWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-  },
-  warningBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: 'rgba(217, 119, 6, 0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(217, 119, 6, 0.3)',
-    borderRadius: 10,
-    padding: spacing.sm,
-    marginBottom: spacing.md,
-  },
-  warningBoxText: {
-    flex: 1,
-    fontSize: 12,
-    color: '#B45309',
-    lineHeight: 16,
-    fontWeight: '500',
-  },
-  restoreTextArea: {
-    backgroundColor: colors.backgroundSecondary,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 10,
-    padding: spacing.md,
-    color: colors.text,
-    fontSize: 11,
-    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
-    height: 120,
-    textAlignVertical: 'top',
-  },
-  validationCard: {
-    borderRadius: 10,
-    borderWidth: 1,
-    padding: spacing.sm,
-    marginTop: spacing.xs,
-  },
-  validationCardSuccess: {
-    backgroundColor: 'rgba(16, 185, 129, 0.08)',
-    borderColor: 'rgba(16, 185, 129, 0.3)',
-  },
-  validationCardError: {
-    backgroundColor: 'rgba(239, 68, 68, 0.08)',
-    borderColor: 'rgba(239, 68, 68, 0.3)',
-  },
-  validationTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  statsGrid: {
-    gap: 2,
-    marginTop: 4,
-  },
-  statLine: {
-    fontSize: 12,
-    color: colors.textSecondary,
-  },
-  statErrorText: {
-    fontSize: 12,
-    color: colors.danger,
-    marginTop: 2,
-    fontWeight: '500',
-  },
-  settingSubtitle: {
-    fontSize: 12,
-    marginBottom: spacing.sm,
-  },
-  segmentedRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    marginTop: 2,
-  },
-  segmentBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: spacing.sm + 2,
-    paddingHorizontal: spacing.xs,
-    borderRadius: 8,
-    borderWidth: 1,
-  },
-  segmentText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-});
+const createStyles = (colors: ThemeColors, isDark: boolean) =>
+  StyleSheet.create({
+    safeArea: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
+    container: {
+      padding: spacing.lg,
+      paddingBottom: 100,
+      gap: spacing.lg,
+    },
+    section: {
+      gap: spacing.sm,
+    },
+    sectionTitle: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.textSecondary,
+      textTransform: 'uppercase',
+      letterSpacing: 0.5,
+    },
+    card: {
+      padding: spacing.md,
+    },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      minHeight: spacing.touchTarget,
+    },
+    infoCol: {
+      flex: 1,
+      marginRight: spacing.md,
+    },
+    itemTitle: {
+      fontSize: 15,
+      fontWeight: '600',
+      color: colors.text,
+    },
+    itemSub: {
+      fontSize: 12,
+      color: colors.textSecondary,
+      marginTop: 2,
+    },
+    divider: {
+      height: 1,
+      backgroundColor: colors.border,
+      marginVertical: spacing.sm,
+    },
+    footer: {
+      alignItems: 'center',
+      marginTop: spacing.md,
+      marginBottom: spacing.xl,
+    },
+    footerText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.textSecondary,
+    },
+    footerSub: {
+      fontSize: 11,
+      color: colors.textMuted,
+      marginTop: 2,
+    },
+    modalOverlay: {
+      flex: 1,
+      backgroundColor: isDark ? 'rgba(0,0,0,0.72)' : 'rgba(0,0,0,0.5)',
+      justifyContent: 'center',
+      padding: spacing.lg,
+    },
+    modalContent: {
+      backgroundColor: colors.surface,
+      borderRadius: 12,
+      padding: spacing.lg,
+      maxHeight: '85%',
+      borderWidth: isDark ? 1 : 0,
+      borderColor: colors.border,
+    },
+    modalHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: spacing.md,
+    },
+    modalTitle: {
+      fontSize: 18,
+      fontWeight: '700',
+      color: colors.text,
+    },
+    modalSub: {
+      fontSize: 13,
+      color: colors.textSecondary,
+      marginTop: 4,
+      marginBottom: spacing.md,
+    },
+    modalForm: {
+      maxHeight: 320,
+    },
+    inputLabel: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.textSecondary,
+      marginTop: spacing.sm,
+      marginBottom: 4,
+    },
+    input: {
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 8,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      fontSize: 15,
+      color: colors.text,
+      backgroundColor: colors.background,
+      minHeight: 44,
+    },
+    modalActions: {
+      flexDirection: 'row',
+      gap: spacing.md,
+      marginTop: spacing.lg,
+    },
+    actionBtn: {
+      flex: 1,
+    },
+    reportTabs: {
+      flexDirection: 'row',
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.sm,
+      gap: spacing.sm,
+      borderBottomWidth: 1,
+      borderColor: colors.border,
+    },
+    reportTab: {
+      flex: 1,
+      paddingVertical: spacing.sm,
+      alignItems: 'center',
+      borderRadius: 8,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+    },
+    reportTabActive: {
+      backgroundColor: colors.accent,
+      borderColor: colors.accent,
+    },
+    reportTabText: {
+      fontSize: 13,
+      fontWeight: '600',
+      color: colors.textSecondary,
+    },
+    reportTabTextActive: {
+      color: colors.white,
+    },
+    reportScroll: {
+      padding: spacing.lg,
+      gap: spacing.md,
+    },
+    reportGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: spacing.md,
+    },
+    reportCard: {
+      flexBasis: '47%',
+      flexGrow: 1,
+      padding: spacing.md,
+    },
+    reportCardLabel: {
+      fontSize: 12,
+      color: colors.textSecondary,
+      fontWeight: '500',
+    },
+    reportCardVal: {
+      fontSize: 18,
+      fontWeight: '700',
+      color: colors.text,
+      marginTop: 4,
+    },
+    reportCardSub: {
+      fontSize: 11,
+      color: colors.textMuted,
+      marginTop: 2,
+    },
+    reportSectionHeader: {
+      fontSize: 15,
+      fontWeight: '700',
+      color: colors.textSecondary,
+      marginTop: spacing.sm,
+    },
+    reportBtnRow: {
+      marginTop: spacing.md,
+    },
+    reportFooterClose: {
+      padding: spacing.lg,
+      borderTopWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+    },
+    warningBox: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: isDark ? 'rgba(245, 158, 11, 0.15)' : 'rgba(217, 119, 6, 0.12)',
+      borderWidth: 1,
+      borderColor: isDark ? 'rgba(251, 191, 36, 0.35)' : 'rgba(217, 119, 6, 0.3)',
+      borderRadius: 10,
+      padding: spacing.sm,
+      marginBottom: spacing.md,
+    },
+    warningBoxText: {
+      flex: 1,
+      fontSize: 12,
+      color: isDark ? '#FBBF24' : '#B45309',
+      lineHeight: 16,
+      fontWeight: '500',
+    },
+    restoreTextArea: {
+      backgroundColor: colors.background,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 10,
+      padding: spacing.md,
+      color: colors.text,
+      fontSize: 11,
+      fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+      height: 120,
+      textAlignVertical: 'top',
+    },
+    validationCard: {
+      borderRadius: 10,
+      borderWidth: 1,
+      padding: spacing.sm,
+      marginTop: spacing.xs,
+    },
+    validationCardSuccess: {
+      backgroundColor: isDark ? 'rgba(16, 185, 129, 0.14)' : 'rgba(16, 185, 129, 0.08)',
+      borderColor: 'rgba(16, 185, 129, 0.35)',
+    },
+    validationCardError: {
+      backgroundColor: isDark ? 'rgba(239, 68, 68, 0.14)' : 'rgba(239, 68, 68, 0.08)',
+      borderColor: 'rgba(239, 68, 68, 0.35)',
+    },
+    validationTitle: {
+      fontSize: 13,
+      fontWeight: '700',
+    },
+    statsGrid: {
+      gap: 2,
+      marginTop: 4,
+    },
+    statLine: {
+      fontSize: 12,
+      color: colors.text,
+    },
+    statErrorText: {
+      fontSize: 12,
+      color: colors.dangerDark,
+      marginTop: 2,
+      fontWeight: '500',
+    },
+    settingSubtitle: {
+      fontSize: 12,
+      marginBottom: spacing.sm,
+    },
+    segmentedRow: {
+      flexDirection: 'row',
+      gap: spacing.sm,
+      marginTop: 2,
+    },
+    segmentBtn: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      paddingVertical: spacing.sm + 2,
+      paddingHorizontal: spacing.xs,
+      borderRadius: 8,
+      borderWidth: 1,
+    },
+    segmentText: {
+      fontSize: 12,
+      fontWeight: '600',
+    },
+  });

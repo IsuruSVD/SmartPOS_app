@@ -1,6 +1,5 @@
 import React, { useCallback, useState } from 'react';
 import {
-  Alert,
   Platform,
   ScrollView,
   StyleSheet,
@@ -16,6 +15,7 @@ import type { Sale } from '../../src/db/types';
 import { spacing } from '../../src/ui/theme';
 import { useTheme } from '../../src/ui/ThemeContext';
 import { useLanguage } from '../../src/i18n/LanguageContext';
+import { useNotification } from '../../src/ui/NotificationContext';
 import { Header } from '../../src/ui/components/Header';
 import { EmptyState } from '../../src/ui/components/EmptyState';
 
@@ -40,6 +40,7 @@ export default function DashboardScreen() {
   const router = useRouter();
   const { colors, isDark } = useTheme();
   const { t } = useLanguage();
+  const { showToast } = useNotification();
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [recent, setRecent] = useState<RecentSale[]>([]);
   const [timeFilter, setTimeFilter] = useState<TimeFilter>('today');
@@ -100,10 +101,14 @@ export default function DashboardScreen() {
 
         setRecent(recentSales);
       } catch (e) {
-        Alert.alert('Dashboard Error', e instanceof Error ? e.message : String(e));
+        showToast({
+          type: 'error',
+          title: 'Dashboard Error',
+          message: e instanceof Error ? e.message : String(e),
+        });
       }
     },
-    [db, timeFilter]
+    [db, timeFilter, showToast]
   );
 
   useFocusEffect(

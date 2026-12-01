@@ -152,11 +152,11 @@ export function SalesAnalyticsCarousel({ weekly, categories, topProducts, loadin
     extrapolate: 'clamp',
   });
 
-  // Card Metadata for Stepper labels
+  // Card Metadata for Stepper labels (Dark-mode brightened accents for crisp contrast)
   const cardMeta = [
-    { label: 'Weekly Performance', color: '#2563EB', icon: 'trending-up' as const },
-    { label: 'Category Breakdown', color: '#0D9488', icon: 'pie-chart' as const },
-    { label: 'Top Best Sellers', color: '#4F46E5', icon: 'trophy' as const },
+    { label: 'Weekly Performance', color: isDark ? '#60A5FA' : '#2563EB', icon: 'trending-up' as const },
+    { label: 'Category Breakdown', color: isDark ? '#2DD4BF' : '#0D9488', icon: 'pie-chart' as const },
+    { label: 'Top Best Sellers', color: isDark ? '#818CF8' : '#4F46E5', icon: 'trophy' as const },
   ];
 
   // ── Render Individual Card Contents ──
@@ -536,7 +536,14 @@ export function SalesAnalyticsCarousel({ weekly, categories, topProducts, loadin
         <TouchableOpacity
           onPress={() => cycleCard('next')}
           activeOpacity={0.6}
-          style={[styles.shuffleBtn, { backgroundColor: colors.backgroundSecondary }]}
+          style={[
+            styles.shuffleBtn,
+            {
+              backgroundColor: isDark ? colors.surface : colors.backgroundSecondary,
+              borderWidth: isDark ? 1 : 0,
+              borderColor: colors.border,
+            },
+          ]}
           accessibilityLabel="Shuffle to next card"
         >
           <Ionicons name="swap-horizontal" size={14} color={colors.accent} />

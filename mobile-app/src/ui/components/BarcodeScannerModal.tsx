@@ -7,13 +7,13 @@ import {
   View,
   TextInput,
   Platform,
-  Alert,
   ScrollView,
   Vibration,
 } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
 import { colors, spacing, shadows } from '../theme';
+import { useNotification } from '../NotificationContext';
 
 export interface ScannedItemRecord {
   id: string;
@@ -54,6 +54,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
   cartTotalCents = 0,
 }) => {
   const isCaptureMode = mode === 'capture';
+  const { showDialog } = useNotification();
   const [permission, requestPermission] = useCameraPermissions();
   const [manualCode, setManualCode] = useState('');
   const [torchEnabled, setTorchEnabled] = useState(false);
@@ -239,7 +240,11 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
   const handleManualSubmit = () => {
     const trimmed = manualCode.trim();
     if (!trimmed) {
-      Alert.alert('Empty Code', 'Please enter a barcode or SKU number.');
+      showDialog({
+        type: 'warning',
+        title: 'Empty Code',
+        message: 'Please enter a barcode or SKU number.',
+      });
       return;
     }
     processBarcode(trimmed);
