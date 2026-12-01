@@ -78,6 +78,7 @@ export default function PosScreen() {
   // Thermal preview modal state
   const [thermalPreviewOpen, setThermalPreviewOpen] = useState(false);
   const [thermalText, setThermalText] = useState('');
+  const [paperWidthMm, setPaperWidthMm] = useState<'58' | '80'>('58');
 
   // Barcode scanner modal & BLE printer state
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -306,7 +307,7 @@ export default function PosScreen() {
         discountCents
       );
 
-      setCompletedSale({
+      const saleSnapshot = {
         invoice: result.invoice_number,
         subtotal: result.subtotal_cents,
         discount: result.discount_cents,
@@ -315,12 +316,59 @@ export default function PosScreen() {
         change: result.change_cents,
         paymentSummary: splitTender ? 'Split Tender' : paymentMethod.toUpperCase(),
         items: itemsSnapshot,
-      });
+      };
+      setCompletedSale(saleSnapshot);
 
       setCart({});
       setCheckoutOpen(false);
       setSuccessModalOpen(true);
       await loadData();
+
+      // Auto-print receipt in background if enabled & printer connected
+      try {
+        const cfgRows = await db.settings.getAll();
+        const cfg = Object.fromEntries(cfgRows.map((s) => [s.key, s.value]));
+        const widthMm: '58' | '80' = cfg.printer_paper_width === '80' ? '80' : '58';
+        setPaperWidthMm(widthMm);
+        if (cfg.printer_auto_print === '1' && blePrinter.getConnectedPrinter()) {
+          const widthChars: 32 | 48 = widthMm === '80' ? 48 : 32;
+          const res = await blePrinter.printReceipt(
+            {
+              storeName: cfg.store_name || 'TechknowLK Store',
+              storeAddress: cfg.store_address,
+              storePhone: cfg.store_phone,
+              taxId: cfg.tax_id,
+              invoiceNumber: saleSnapshot.invoice,
+              dateStr: new Date().toLocaleString(),
+              items: saleSnapshot.items.map((i) => ({
+                name: i.name,
+                quantity: i.qty,
+                unitPriceCents: i.qty > 0 ? Math.round(i.lineTotal / i.qty) : i.lineTotal,
+                lineTotalCents: i.lineTotal,
+              })),
+              subtotalCents: saleSnapshot.subtotal,
+              discountCents: saleSnapshot.discount,
+              taxCents: result.tax_cents,
+              totalCents: saleSnapshot.total,
+              paidCents: saleSnapshot.paid,
+              changeCents: saleSnapshot.change,
+              paymentMethod: saleSnapshot.paymentSummary,
+              payments: [{ method: paymentMethod, amount_cents: saleSnapshot.paid }],
+              footerNote: cfg.receipt_footer || 'Thank you for shopping with us!',
+            },
+            widthChars
+          );
+          if (res.success) {
+            showToast({
+              type: 'success',
+              title: 'Receipt Auto-Printed',
+              message: `${saleSnapshot.invoice} (${widthMm}mm)`,
+            });
+          }
+        }
+      } catch {
+        // Non-blocking auto-print fallback
+      }
     } catch (e) {
       showDialog({
         type: 'error',
@@ -375,6 +423,9 @@ export default function PosScreen() {
     try {
       const cfgRows = await db.settings.getAll();
       const cfg = Object.fromEntries(cfgRows.map((s) => [s.key, s.value]));
+      const widthMm: '58' | '80' = cfg.printer_paper_width === '80' ? '80' : '58';
+      const widthChars: 32 | 48 = widthMm === '80' ? 48 : 32;
+      setPaperWidthMm(widthMm);
 
       const text = formatMonospaceReceipt({
         storeName: cfg.store_name || 'TechknowLK Store',
@@ -398,7 +449,7 @@ export default function PosScreen() {
         paymentMethod: completedSale.paymentSummary,
         payments: [{ method: paymentMethod, amount_cents: completedSale.paid }],
         footerNote: cfg.receipt_footer || 'Thank you for shopping with us!',
-      }, 32);
+      }, widthChars);
 
       setThermalText(text);
       setThermalPreviewOpen(true);
@@ -482,7 +533,8 @@ export default function PosScreen() {
         footerNote: cfg.receipt_footer || 'Thank you for shopping with us!',
       };
 
-      const result = await blePrinter.printReceipt(receiptData, 32);
+      const widthChars: 32 | 48 = cfg.printer_paper_width === '80' ? 48 : 32;
+      const result = await blePrinter.printReceipt(receiptData, widthChars);
       if (result.success) {
         showDialog({ type: 'success', title: 'Printed Successfully', message: result.message });
       } else {
@@ -1191,7 +1243,7 @@ export default function PosScreen() {
         <View style={styles.modalOverlay}>
           <View style={[styles.thermalCard, { backgroundColor: colors.surface }]}>
             <View style={styles.sheetHeader}>
-              <Text style={[styles.sheetTitle, { color: colors.text }]}>Thermal Receipt (58mm)</Text>
+              <Text style={[styles.sheetTitle, { color: colors.text }]}>Thermal Receipt ({paperWidthMm}mm)</Text>
               <TouchableOpacity onPress={() => setThermalPreviewOpen(false)} style={styles.closeBtn}>
                 <Ionicons name="close" size={22} color={colors.textSecondary} />
               </TouchableOpacity>

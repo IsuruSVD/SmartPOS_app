@@ -4,6 +4,12 @@
     "slug": "smart-pos",
     "version": "1.0.0",
     "scheme": "smartpos",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/logo.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#090D16"
+    },
     "platforms": [
       "android",
       "ios",
@@ -12,6 +18,7 @@
     "android": {
       "package": "com.techknowlk.smartpos",
       "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png",
         "backgroundColor": "#2563EB"
       }
     },

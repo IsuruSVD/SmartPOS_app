@@ -25,6 +25,7 @@ import { Header } from '../../src/ui/components/Header';
 import { EmptyState } from '../../src/ui/components/EmptyState';
 import { Button } from '../../src/ui/components/Button';
 import { formatMonospaceReceipt } from '../../src/utils/escpos';
+import { blePrinter } from '../../src/utils/blePrinter';
 import { SalesAnalyticsCarousel } from '../../src/ui/components/SalesAnalyticsCarousel';
 import type {
   WeeklySalesAnalytics,
@@ -67,6 +68,8 @@ export default function SalesScreen() {
   // Print Preview Modal
   const [previewOpen, setPreviewOpen] = useState(false);
   const [monospaceText, setMonospaceText] = useState('');
+  const [paperWidthMm, setPaperWidthMm] = useState<'58' | '80'>('58');
+  const [isPrintingBle, setIsPrintingBle] = useState(false);
 
   // Refund Modals
   const [refundOpen, setRefundOpen] = useState(false);
@@ -199,6 +202,10 @@ export default function SalesScreen() {
     if (!selectedSale) return;
     try {
       const cfg = await getStoreProfile();
+      const widthMm: '58' | '80' = cfg.printer_paper_width === '80' ? '80' : '58';
+      const widthChars: 32 | 48 = widthMm === '80' ? 48 : 32;
+      setPaperWidthMm(widthMm);
+
       const formatted = formatMonospaceReceipt({
         storeName: cfg.store_name || 'TechknowLK Store',
         storeAddress: cfg.store_address,
@@ -213,6 +220,7 @@ export default function SalesScreen() {
           lineTotalCents: item.line_total_cents,
         })),
         subtotalCents: selectedSale.subtotal_cents,
+        discountCents: selectedSale.discount_cents,
         taxCents: selectedSale.tax_cents,
         totalCents: selectedSale.total_cents,
         paidCents: selectedSale.paid_cents,
@@ -220,7 +228,7 @@ export default function SalesScreen() {
         paymentMethod: selectedSale.payment_methods || 'cash',
         payments: payments.map((p) => ({ method: p.method, amount_cents: p.amount_cents })),
         footerNote: cfg.receipt_footer,
-      }, 32);
+      }, widthChars);
 
       setMonospaceText(formatted);
       setPreviewOpen(true);
@@ -230,6 +238,69 @@ export default function SalesScreen() {
         title: 'Preview Error',
         message: e instanceof Error ? e.message : 'Could not generate preview',
       });
+    }
+  };
+
+  const handleReprintBle = async () => {
+    if (!selectedSale) return;
+    setIsPrintingBle(true);
+    try {
+      const cfg = await getStoreProfile();
+      const widthChars: 32 | 48 = cfg.printer_paper_width === '80' ? 48 : 32;
+
+      if (!blePrinter.getConnectedPrinter()) {
+        const devices = blePrinter.getDiscoveredDevices();
+        if (devices.length > 0) {
+          await blePrinter.connect(devices[0].id);
+        } else {
+          await blePrinter.startScan(1500);
+          const scanned = blePrinter.getDiscoveredDevices();
+          if (scanned.length > 0) {
+            await blePrinter.connect(scanned[0].id);
+          }
+        }
+      }
+
+      const res = await blePrinter.printReceipt(
+        {
+          storeName: cfg.store_name || 'TechknowLK Store',
+          storeAddress: cfg.store_address,
+          storePhone: cfg.store_phone,
+          taxId: cfg.tax_id,
+          invoiceNumber: selectedSale.invoice_number,
+          dateStr: new Date(selectedSale.completed_at ?? selectedSale.created_at).toLocaleString(),
+          items: saleItems.map((item) => ({
+            name: item.product_name,
+            quantity: item.quantity_milli / 1000,
+            unitPriceCents: item.unit_price_cents,
+            lineTotalCents: item.line_total_cents,
+          })),
+          subtotalCents: selectedSale.subtotal_cents,
+          discountCents: selectedSale.discount_cents,
+          taxCents: selectedSale.tax_cents,
+          totalCents: selectedSale.total_cents,
+          paidCents: selectedSale.paid_cents,
+          changeCents: selectedSale.change_cents,
+          paymentMethod: selectedSale.payment_methods || 'cash',
+          payments: payments.map((p) => ({ method: p.method, amount_cents: p.amount_cents })),
+          footerNote: cfg.receipt_footer,
+        },
+        widthChars
+      );
+
+      if (res.success) {
+        showDialog({ type: 'success', title: 'Printed Successfully', message: res.message });
+      } else {
+        showDialog({ type: 'info', title: 'BLE Notice', message: res.message });
+      }
+    } catch (e) {
+      showDialog({
+        type: 'error',
+        title: 'Printer Error',
+        message: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      setIsPrintingBle(false);
     }
   };
 
@@ -566,7 +637,7 @@ export default function SalesScreen() {
       <Modal visible={previewOpen} animationType="slide" transparent onRequestClose={() => setPreviewOpen(false)}>
         <View style={styles.modalShade}>
           <View style={[styles.modalCard, { maxHeight: '90%', backgroundColor: colors.surface }]}>
-            <Text style={[styles.modalTitle, { color: colors.text }]}>Thermal Receipt Preview (58mm)</Text>
+            <Text style={[styles.modalTitle, { color: colors.text }]}>Thermal Receipt Preview ({paperWidthMm}mm)</Text>
             <Text style={[styles.modalHint, { color: colors.textSecondary }]}>Standard ESC/POS monospace layout</Text>
             <ScrollView style={styles.thermalPaper}>
               <Text style={styles.thermalText}>{monospaceText}</Text>
@@ -574,14 +645,20 @@ export default function SalesScreen() {
             <View style={styles.modalActions}>
               <Button title="Close" variant="outline" onPress={() => setPreviewOpen(false)} style={styles.modalButton} />
               <Button
-                title="Share Receipt"
+                title={isPrintingBle ? 'Printing…' : 'Print (BLE)'}
                 variant="primary"
-                onPress={async () => {
-                  await Share.share({ message: monospaceText, title: 'ESC/POS Thermal Receipt' });
-                }}
+                onPress={handleReprintBle}
+                disabled={isPrintingBle}
                 style={styles.modalButton}
               />
             </View>
+            <Button
+              title="Share Receipt"
+              variant="outline"
+              onPress={async () => {
+                await Share.share({ message: monospaceText, title: 'ESC/POS Thermal Receipt' });
+              }}
+            />
           </View>
         </View>
       </Modal>

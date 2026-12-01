@@ -1,5 +1,6 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   View,
   Text,
   ScrollView,
@@ -22,8 +23,11 @@ import { Card } from '../../src/ui/components/Card';
 import { Badge } from '../../src/ui/components/Badge';
 import { Button } from '../../src/ui/components/Button';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { useCameraPermissions } from 'expo-camera';
 import type { ReportSummary } from '../../src/db/services/ReportingService';
 import type { BackupValidationResult } from '../../src/db/services/BackupRestoreService';
+import { blePrinter, type BlePrinterDevice } from '../../src/utils/blePrinter';
+import { formatMonospaceReceipt } from '../../src/utils/escpos';
 
 const money = (cents: number) => `LKR ${(cents / 100).toFixed(2)}`;
 
@@ -44,6 +48,18 @@ export default function SettingsScreen() {
   const [taxInclusive, setTaxInclusive] = useState('1');
   const [managerPin, setManagerPin] = useState('');
   const [requireRefundPin, setRequireRefundPin] = useState('0');
+
+  // Hardware & Printer state
+  const [printerPaperWidth, setPrinterPaperWidth] = useState<'58' | '80'>('58');
+  const [printerAutoPrint, setPrinterAutoPrint] = useState('0');
+  const [savedPrinterName, setSavedPrinterName] = useState('');
+  const [printerModalVisible, setPrinterModalVisible] = useState(false);
+  const [printerDevices, setPrinterDevices] = useState<BlePrinterDevice[]>(() => blePrinter.getDiscoveredDevices());
+  const [connectedPrinter, setConnectedPrinter] = useState<BlePrinterDevice | null>(() => blePrinter.getConnectedPrinter());
+  const [isScanningPrinters, setIsScanningPrinters] = useState(false);
+  const [isTestPrinting, setIsTestPrinting] = useState(false);
+  const [showSamplePreview, setShowSamplePreview] = useState(false);
+  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
 
   // Modals
   const [profileModalVisible, setProfileModalVisible] = useState(false);
@@ -84,12 +100,172 @@ export default function SettingsScreen() {
       if (cfg.tax_inclusive !== undefined) setTaxInclusive(cfg.tax_inclusive);
       if (cfg.manager_pin) setManagerPin(cfg.manager_pin);
       if (cfg.require_refund_pin !== undefined) setRequireRefundPin(cfg.require_refund_pin);
+      if (cfg.printer_paper_width === '80' || cfg.printer_paper_width === '58') {
+        setPrinterPaperWidth(cfg.printer_paper_width);
+      }
+      if (cfg.printer_auto_print !== undefined) setPrinterAutoPrint(cfg.printer_auto_print);
+      if (cfg.printer_device_name) setSavedPrinterName(cfg.printer_device_name);
+      setConnectedPrinter(blePrinter.getConnectedPrinter());
     } catch {
       // Fallback to default state
     }
   }, [db]);
 
+  useEffect(() => {
+    const unsubscribe = blePrinter.onDeviceListChange((devices) => {
+      setPrinterDevices([...devices]);
+      setConnectedPrinter(blePrinter.getConnectedPrinter());
+    });
+    return unsubscribe;
+  }, []);
+
   useFocusEffect(useCallback(() => { loadSettings(); }, [loadSettings]));
+
+  const handleSelectPaperWidth = async (width: '58' | '80') => {
+    setPrinterPaperWidth(width);
+    try {
+      await db.settings.set('printer_paper_width', width);
+      showToast({
+        type: 'success',
+        title: 'Paper Width Updated',
+        message: `Receipts formatted for ${width}mm (${width === '80' ? '48' : '32'} chars).`,
+      });
+    } catch (e) {
+      showDialog({ type: 'error', title: 'Error', message: e instanceof Error ? e.message : 'Could not save paper width' });
+    }
+  };
+
+  const handleToggleAutoPrint = async () => {
+    const next = printerAutoPrint === '1' ? '0' : '1';
+    setPrinterAutoPrint(next);
+    try {
+      await db.settings.set('printer_auto_print', next);
+      showToast({
+        type: 'info',
+        title: next === '1' ? 'Auto-Print Enabled' : 'Auto-Print Disabled',
+        message: next === '1'
+          ? 'Connected printer will print automatically after checkout.'
+          : 'Receipts will print only when requested manually.',
+      });
+    } catch (e) {
+      showDialog({ type: 'error', title: 'Error', message: e instanceof Error ? e.message : 'Could not save auto-print setting' });
+    }
+  };
+
+  const handleScanPrinters = async () => {
+    setIsScanningPrinters(true);
+    try {
+      const devices = await blePrinter.startScan(1500);
+      setPrinterDevices([...devices]);
+      setTimeout(() => {
+        setIsScanningPrinters(false);
+      }, 900);
+    } catch (e) {
+      setIsScanningPrinters(false);
+      showDialog({ type: 'error', title: 'Scan Error', message: e instanceof Error ? e.message : 'Failed to scan for printers' });
+    }
+  };
+
+  const handleConnectPrinter = async (device: BlePrinterDevice) => {
+    try {
+      await blePrinter.connect(device.id);
+      const active = blePrinter.getConnectedPrinter();
+      setConnectedPrinter(active);
+      setSavedPrinterName(device.name);
+      await db.settings.set('printer_device_id', device.id);
+      await db.settings.set('printer_device_name', device.name);
+      showDialog({
+        type: 'success',
+        title: 'Printer Connected',
+        message: `Connected to ${device.name} (${printerPaperWidth}mm mode).`,
+      });
+    } catch (e) {
+      showDialog({ type: 'error', title: 'Connection Failed', message: e instanceof Error ? e.message : 'Could not connect printer' });
+    }
+  };
+
+  const handleDisconnectPrinter = async () => {
+    try {
+      await blePrinter.disconnect();
+      setConnectedPrinter(null);
+      showDialog({
+        type: 'info',
+        title: 'Printer Disconnected',
+        message: 'Thermal printer has been disconnected.',
+      });
+    } catch (e) {
+      showDialog({ type: 'error', title: 'Error', message: e instanceof Error ? e.message : 'Could not disconnect printer' });
+    }
+  };
+
+  const handleTestPrint = async () => {
+    if (!blePrinter.getConnectedPrinter()) {
+      showDialog({
+        type: 'warning',
+        title: 'No Printer Connected',
+        message: 'Please scan and connect a thermal printer from the list above before running a test print.',
+      });
+      return;
+    }
+    setIsTestPrinting(true);
+    try {
+      const widthChars = printerPaperWidth === '80' ? 48 : 32;
+      const res = await blePrinter.printTestPage({
+        storeName,
+        storeAddress,
+        storePhone,
+        taxId,
+        footerNote: receiptFooter,
+        widthChars,
+      });
+      if (res.success) {
+        showDialog({
+          type: 'success',
+          title: 'Test Print Sent',
+          message: res.message || `Printed ${printerPaperWidth}mm test receipt successfully.`,
+        });
+      } else {
+        showDialog({ type: 'warning', title: 'Print Notice', message: res.message || 'Test print could not complete.' });
+      }
+    } catch (e) {
+      showDialog({ type: 'error', title: 'Print Error', message: e instanceof Error ? e.message : 'Test print failed' });
+    } finally {
+      setIsTestPrinting(false);
+    }
+  };
+
+  const handleCameraRowPress = async () => {
+    if (Platform.OS === 'web') {
+      showToast({ type: 'info', title: 'Barcode Scanner Ready', message: 'Use manual code entry or camera on mobile devices.' });
+      return;
+    }
+    if (cameraPermission?.granted) {
+      showToast({ type: 'success', title: 'Camera Scanner Active', message: 'Phone camera barcode scanning is enabled in Billing & Products.' });
+      return;
+    }
+    const res = await requestCameraPermission();
+    if (res.granted) {
+      showToast({ type: 'success', title: 'Camera Access Granted', message: 'Barcode scanner is ready to use.' });
+    } else {
+      showDialog({
+        type: 'warning',
+        title: 'Camera Permission Needed',
+        message: 'Please allow camera permission in your phone settings to scan barcodes.',
+      });
+    }
+  };
+
+  const sampleReceiptText = useMemo(() => {
+    const widthChars = printerPaperWidth === '80' ? 48 : 32;
+    const data = blePrinter.buildTestReceiptData({
+      storeName,
+      storeAddress,
+      storePhone,
+      taxId,
+      footerNote: receiptFooter,
+    });
+    return formatMonospaceReceipt(data, widthChars);
+  }, [printerPaperWidth, storeName, storeAddress, storePhone, taxId, receiptFooter]);
 
   const openProfileModal = () => {
     setEditStoreName(storeName);
@@ -592,21 +768,48 @@ export default function SettingsScreen() {
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Hardware & Receipts</Text>
           <Card style={styles.card}>
-            <View style={styles.row}>
+            <TouchableOpacity
+              style={styles.row}
+              onPress={() => {
+                setShowSamplePreview(false);
+                setPrinterModalVisible(true);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Configure Bluetooth Thermal Printer"
+            >
               <View style={styles.infoCol}>
                 <Text style={styles.itemTitle}>Bluetooth Thermal Printer</Text>
-                <Text style={styles.itemSub}>ESC/POS receipt printer support (Awaiting bridge)</Text>
+                <Text style={styles.itemSub}>
+                  {connectedPrinter
+                    ? `${connectedPrinter.name} · ${printerPaperWidth}mm${printerAutoPrint === '1' ? ' · Auto-Print' : ''}`
+                    : `${savedPrinterName ? `Last: ${savedPrinterName}` : 'ESC/POS Thermal'} · ${printerPaperWidth}mm${printerAutoPrint === '1' ? ' · Auto-Print' : ''}`}
+                </Text>
               </View>
-              <Badge label="Planned" variant="warning" />
-            </View>
+              <Badge
+                label={connectedPrinter ? 'Connected' : 'Configure'}
+                variant={connectedPrinter ? 'success' : 'neutral'}
+              />
+            </TouchableOpacity>
             <View style={styles.divider} />
-            <View style={styles.row}>
+            <TouchableOpacity
+              style={styles.row}
+              onPress={handleCameraRowPress}
+              accessibilityRole="button"
+              accessibilityLabel="Barcode Camera Scanner status"
+            >
               <View style={styles.infoCol}>
                 <Text style={styles.itemTitle}>Barcode Camera Scanner</Text>
-                <Text style={styles.itemSub}>Camera barcode scanning (Awaiting native permissions)</Text>
+                <Text style={styles.itemSub}>
+                  {cameraPermission?.granted
+                    ? 'Phone camera scanning ready in Billing & Products'
+                    : 'Tap to grant phone camera permission for barcode scanning'}
+                </Text>
               </View>
-              <Badge label="Planned" variant="warning" />
-            </View>
+              <Badge
+                label={cameraPermission?.granted ? 'Active' : 'Enable'}
+                variant={cameraPermission?.granted ? 'success' : 'warning'}
+              />
+            </TouchableOpacity>
           </Card>
         </View>
 
@@ -1001,6 +1204,200 @@ export default function SettingsScreen() {
           </View>
         </View>
       </Modal>
+
+      {/* Bluetooth Thermal Printer & Receipt Setup Modal */}
+      <Modal
+        visible={printerModalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setPrinterModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { maxHeight: '90%' }]}>
+            <View style={styles.modalHeader}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                <View style={[styles.printerIconBadge, { backgroundColor: colors.primaryTint }]}>
+                  <Ionicons name="print-outline" size={20} color={colors.accent} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.modalTitle}>Thermal Printer & Receipts</Text>
+                  <Text style={styles.printerHeaderSub}>
+                    {connectedPrinter ? `Connected: ${connectedPrinter.name}` : 'ESC/POS 58mm & 80mm Setup'}
+                  </Text>
+                </View>
+              </View>
+              <TouchableOpacity
+                onPress={() => setPrinterModalVisible(false)}
+                style={styles.modalCloseCircle}
+                accessibilityLabel="Close printer settings"
+              >
+                <Ionicons name="close" size={20} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: spacing.sm, gap: spacing.md }}>
+              {/* Bridge Mode Info Notice */}
+              <View style={styles.printerInfoBanner}>
+                <Ionicons name="bluetooth" size={16} color={colors.accent} />
+                <Text style={styles.printerInfoBannerText}>
+                  ESC/POS Bridge Mode active. Test receipt layouts, 58mm/80mm formatting, and simulated BLE printing without physical hardware.
+                </Text>
+              </View>
+
+              {/* Paper Width Selector */}
+              <View>
+                <Text style={styles.printerSectionLabel}>Receipt Paper Width</Text>
+                <View style={styles.segmentedRow}>
+                  {(['58', '80'] as const).map((w) => {
+                    const active = printerPaperWidth === w;
+                    return (
+                      <TouchableOpacity
+                        key={w}
+                        style={[
+                          styles.segmentBtn,
+                          { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+                          active && { backgroundColor: colors.accent, borderColor: colors.accent },
+                        ]}
+                        onPress={() => handleSelectPaperWidth(w)}
+                      >
+                        <Ionicons
+                          name="receipt-outline"
+                          size={15}
+                          color={active ? colors.white : colors.text}
+                        />
+                        <Text
+                          style={[
+                            styles.segmentText,
+                            { color: active ? colors.white : colors.text },
+                            active && { fontWeight: '700' },
+                          ]}
+                        >
+                          {w}mm ({w === '80' ? '48' : '32'} cols)
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {/* Auto-Print Toggle */}
+              <TouchableOpacity
+                style={styles.printerToggleRow}
+                onPress={handleToggleAutoPrint}
+                activeOpacity={0.8}
+              >
+                <View style={styles.infoCol}>
+                  <Text style={styles.itemTitle}>Auto-Print on Checkout</Text>
+                  <Text style={styles.itemSub}>Automatically print receipt when a sale completes</Text>
+                </View>
+                <Badge
+                  label={printerAutoPrint === '1' ? 'Enabled' : 'Off'}
+                  variant={printerAutoPrint === '1' ? 'success' : 'neutral'}
+                />
+              </TouchableOpacity>
+
+              {/* Bluetooth Printer Devices */}
+              <View style={{ gap: spacing.xs }}>
+                <View style={styles.printerDeviceHeader}>
+                  <Text style={styles.printerSectionLabel}>Available Printers</Text>
+                  <TouchableOpacity
+                    style={styles.scanChipBtn}
+                    onPress={handleScanPrinters}
+                    disabled={isScanningPrinters}
+                  >
+                    {isScanningPrinters ? (
+                      <ActivityIndicator size="small" color={colors.accent} />
+                    ) : (
+                      <Ionicons name="refresh" size={14} color={colors.accent} />
+                    )}
+                    <Text style={styles.scanChipText}>
+                      {isScanningPrinters ? 'Scanning…' : 'Scan'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                <View style={styles.printerDeviceList}>
+                  {printerDevices.map((device, idx) => {
+                    const isConnected = connectedPrinter?.id === device.id && device.connected;
+                    return (
+                      <React.Fragment key={device.id}>
+                        {idx > 0 && <View style={styles.printerDeviceDivider} />}
+                        <View style={styles.printerDeviceRow}>
+                          <View style={[styles.printerDeviceIcon, { backgroundColor: isConnected ? colors.successLight : colors.primaryTint }]}>
+                            <Ionicons
+                              name="print"
+                              size={16}
+                              color={isConnected ? colors.successDark : colors.accent}
+                            />
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.printerDeviceName} numberOfLines={1}>{device.name}</Text>
+                            <Text style={styles.printerDeviceMeta}>
+                              {device.macAddress || device.id}
+                              {device.rssi ? ` · ${device.rssi} dBm` : ''}
+                            </Text>
+                          </View>
+                          {isConnected ? (
+                            <TouchableOpacity
+                              style={styles.disconnectChip}
+                              onPress={handleDisconnectPrinter}
+                            >
+                              <Text style={styles.disconnectChipText}>Disconnect</Text>
+                            </TouchableOpacity>
+                          ) : (
+                            <TouchableOpacity
+                              style={styles.connectChip}
+                              onPress={() => handleConnectPrinter(device)}
+                            >
+                              <Text style={styles.connectChipText}>Connect</Text>
+                            </TouchableOpacity>
+                          )}
+                        </View>
+                      </React.Fragment>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {/* Collapsible Live Sample Receipt Preview */}
+              {showSamplePreview && (
+                <View style={styles.sampleReceiptBox}>
+                  <Text style={styles.sampleReceiptLabel}>
+                    Sample {printerPaperWidth}mm ESC/POS Layout
+                  </Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                    <Text style={styles.sampleReceiptText}>{sampleReceiptText}</Text>
+                  </ScrollView>
+                </View>
+              )}
+
+              {/* Bottom Actions */}
+              <View style={{ gap: spacing.sm, marginTop: spacing.xs }}>
+                <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+                  <Button
+                    title={showSamplePreview ? 'Hide Preview' : `Preview ${printerPaperWidth}mm`}
+                    variant="outline"
+                    onPress={() => setShowSamplePreview((v) => !v)}
+                    style={{ flex: 1 }}
+                  />
+                  <Button
+                    title={isTestPrinting ? 'Printing…' : 'Test Print'}
+                    variant="primary"
+                    onPress={handleTestPrint}
+                    disabled={isTestPrinting}
+                    style={{ flex: 1 }}
+                  />
+                </View>
+                <Button
+                  title="Done"
+                  variant="outline"
+                  onPress={() => setPrinterModalVisible(false)}
+                />
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -1288,5 +1685,164 @@ const createStyles = (colors: ThemeColors, isDark: boolean) =>
     segmentText: {
       fontSize: 12,
       fontWeight: '600',
+    },
+
+    // Printer Configuration Modal
+    printerIconBadge: {
+      width: 38,
+      height: 38,
+      borderRadius: 10,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    printerHeaderSub: {
+      fontSize: 12,
+      color: colors.textSecondary,
+      marginTop: 1,
+    },
+    modalCloseCircle: {
+      width: 32,
+      height: 32,
+      borderRadius: 16,
+      backgroundColor: colors.backgroundSecondary,
+      borderWidth: isDark ? 1 : 0,
+      borderColor: colors.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    printerInfoBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      padding: spacing.sm,
+      borderRadius: 10,
+      backgroundColor: colors.primaryTint,
+      borderWidth: 1,
+      borderColor: isDark ? 'rgba(59, 130, 246, 0.35)' : '#BFDBFE',
+    },
+    printerInfoBannerText: {
+      flex: 1,
+      fontSize: 12,
+      color: isDark ? '#93C5FD' : '#1D4ED8',
+      lineHeight: 16,
+      fontWeight: '500',
+    },
+    printerSectionLabel: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.textSecondary,
+      textTransform: 'uppercase',
+      letterSpacing: 0.4,
+      marginBottom: 6,
+    },
+    printerToggleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      padding: spacing.md,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.backgroundSecondary,
+    },
+    printerDeviceHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    scanChipBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 8,
+      backgroundColor: colors.primaryTint,
+      borderWidth: 1,
+      borderColor: isDark ? 'rgba(59, 130, 246, 0.4)' : '#BFDBFE',
+    },
+    scanChipText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.accent,
+    },
+    printerDeviceList: {
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.backgroundSecondary,
+      overflow: 'hidden',
+    },
+    printerDeviceRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      padding: spacing.md,
+    },
+    printerDeviceDivider: {
+      height: 1,
+      backgroundColor: colors.border,
+      marginHorizontal: spacing.md,
+    },
+    printerDeviceIcon: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    printerDeviceName: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.text,
+    },
+    printerDeviceMeta: {
+      fontSize: 11,
+      color: colors.textSecondary,
+      marginTop: 1,
+    },
+    connectChip: {
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 8,
+      backgroundColor: colors.accent,
+    },
+    connectChipText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.white,
+    },
+    disconnectChip: {
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 8,
+      backgroundColor: colors.dangerLight,
+      borderWidth: 1,
+      borderColor: isDark ? 'rgba(248, 113, 113, 0.35)' : 'rgba(239, 68, 68, 0.3)',
+    },
+    disconnectChipText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.dangerDark,
+    },
+    sampleReceiptBox: {
+      backgroundColor: '#FEFEFE',
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 10,
+      padding: spacing.md,
+    },
+    sampleReceiptLabel: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: '#475569',
+      marginBottom: 6,
+      textTransform: 'uppercase',
+    },
+    sampleReceiptText: {
+      fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+      fontSize: 11,
+      color: '#111111',
+      lineHeight: 15,
     },
   });
