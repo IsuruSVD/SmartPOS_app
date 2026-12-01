@@ -210,13 +210,20 @@ export class BlePrinterController {
   }
 
   /**
-   * Generates a printer test ticket.
+   * Builds a realistic test receipt payload using the active store profile.
    */
-  public async printTestPage(): Promise<BlePrintResult> {
-    const testData: EscPosReceiptData = {
-      storeName: 'TechknowLK SmartPOS',
-      storeAddress: 'Colombo, Sri Lanka',
-      storePhone: '+94 11 234 5678',
+  public buildTestReceiptData(options?: {
+    storeName?: string;
+    storeAddress?: string;
+    storePhone?: string;
+    taxId?: string;
+    footerNote?: string;
+  }): EscPosReceiptData {
+    return {
+      storeName: options?.storeName?.trim() || 'TechknowLK SmartPOS',
+      storeAddress: options?.storeAddress?.trim() || 'Colombo, Sri Lanka',
+      storePhone: options?.storePhone?.trim() || '+94 11 234 5678',
+      taxId: options?.taxId?.trim() || undefined,
       invoiceNumber: 'TEST-0001',
       dateStr: new Date().toLocaleString(),
       items: [
@@ -233,10 +240,23 @@ export class BlePrinterController {
       paidCents: 15000,
       changeCents: 0,
       paymentMethod: 'Cash',
-      footerNote: 'BLE ESC/POS Hardware Ready',
+      footerNote: options?.footerNote?.trim() || 'BLE ESC/POS Hardware Ready',
     };
+  }
 
-    return this.printReceipt(testData);
+  /**
+   * Generates a printer test ticket using store profile and paper width.
+   */
+  public async printTestPage(options?: {
+    storeName?: string;
+    storeAddress?: string;
+    storePhone?: string;
+    taxId?: string;
+    footerNote?: string;
+    widthChars?: 32 | 48;
+  }): Promise<BlePrintResult> {
+    const testData = this.buildTestReceiptData(options);
+    return this.printReceipt(testData, options?.widthChars ?? 32);
   }
 }
 

@@ -1,11 +1,12 @@
-import React, { useEffect, useState, createContext, useContext } from 'react';
-import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
+import React, { useCallback, useEffect, useState, createContext, useContext } from 'react';
+import { View, Text, StyleSheet } from 'react-native';
 import { Slot } from 'expo-router';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { DatabaseService } from '../src/db/services/DatabaseService';
 import { ThemeProvider } from '../src/ui/ThemeContext';
 import { LanguageProvider } from '../src/i18n/LanguageContext';
 import { NotificationProvider } from '../src/ui/NotificationContext';
+import { SplashScreen } from '../src/ui/components/SplashScreen';
 
 export const DbContext = createContext<DatabaseService | null>(null);
 
@@ -26,6 +27,11 @@ export function useDb(): DatabaseService {
 export default function RootLayout() {
   const [db,    setDb]    = useState<DatabaseService | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [splashDone, setSplashDone] = useState(false);
+
+  const handleSplashFinish = useCallback(() => {
+    setSplashDone(true);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -47,32 +53,30 @@ export default function RootLayout() {
     );
   }
 
-  if (!db) {
-    return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" />
-        <Text style={styles.sub}>Starting database…</Text>
-      </View>
-    );
-  }
-
   return (
     <SafeAreaProvider>
-      <DbContext.Provider value={db}>
-        <ThemeProvider db={db}>
-          <LanguageProvider db={db}>
-            <NotificationProvider>
-              <Slot />
-            </NotificationProvider>
-          </LanguageProvider>
-        </ThemeProvider>
-      </DbContext.Provider>
+      <View style={styles.root}>
+        {db ? (
+          <DbContext.Provider value={db}>
+            <ThemeProvider db={db}>
+              <LanguageProvider db={db}>
+                <NotificationProvider>
+                  <Slot />
+                </NotificationProvider>
+              </LanguageProvider>
+            </ThemeProvider>
+          </DbContext.Provider>
+        ) : null}
+        {!splashDone && (
+          <SplashScreen isReady={Boolean(db)} onFinish={handleSplashFinish} />
+        )}
+      </View>
     </SafeAreaProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 12, padding: 24 },
-  error:  { color: '#c0392b', textAlign: 'center', fontSize: 14 },
-  sub:    { fontSize: 13, color: '#888' },
+  root:   { flex: 1, backgroundColor: '#090D16' },
+  center: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 12, padding: 24, backgroundColor: '#090D16' },
+  error:  { color: '#F87171', textAlign: 'center', fontSize: 14 },
 });
