@@ -55,28 +55,28 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
-      <View style={styles.root}>
-        {db ? (
-          <DbContext.Provider value={db}>
-            <ThemeProvider db={db}>
+      <ThemeProvider db={db}>
+        <View style={styles.root}>
+          {db ? (
+            <DbContext.Provider value={db}>
               <LanguageProvider db={db}>
                 <NotificationProvider>
                   <Slot />
                 </NotificationProvider>
               </LanguageProvider>
-            </ThemeProvider>
-          </DbContext.Provider>
-        ) : null}
-        {!splashDone && (
-          <SplashScreen isReady={Boolean(db)} onFinish={handleSplashFinish} />
-        )}
-      </View>
+            </DbContext.Provider>
+          ) : null}
+          {!splashDone && (
+            <SplashScreen isReady={Boolean(db)} onFinish={handleSplashFinish} />
+          )}
+        </View>
+      </ThemeProvider>
     </SafeAreaProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  root:   { flex: 1, backgroundColor: '#090D16' },
+  root:   { flex: 1 },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 12, padding: 24, backgroundColor: '#090D16' },
   error:  { color: '#F87171', textAlign: 'center', fontSize: 14 },
 });
